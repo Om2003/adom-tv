@@ -50,7 +50,7 @@ button{font:inherit;color:inherit;background:none;border:0;text-align:left;outli
 .chan .ico{position:absolute;right:11px;top:9px;font-size:27px;line-height:1;opacity:.9}.chan .ico~b{padding-right:32px}
 .chan .logo{height:54px;display:flex;align-items:center}.chan .logo img{max-width:150px;max-height:54px}
 .chan.pict b{font-size:calc(17px*var(--z));-webkit-line-clamp:1;margin-top:auto}
-.topic .ico{font-size:32px;line-height:1;margin-bottom:auto}
+.topic .ico{font-size:25px;line-height:1;margin-bottom:auto}.card.topic{padding:11px 14px}.topic b{font-size:calc(20px*var(--z))!important;line-height:1.05!important}
 .chan span{font-size:calc(15px*var(--z));color:#ffffffc4}
 .poster.wait{background:var(--panel)}.wait{height:222px;color:var(--dim);display:flex;align-items:center;justify-content:center;font-size:calc(16px*var(--z));text-align:center;padding:10px}
 /* browse: categories left, titles right */
@@ -440,7 +440,7 @@ function browse(secs,{single,guide}={}){
  if(guide){g.classList.add('guide');g.guide=true;const i=el('div'),r=el('div');i.id='info';r.id='ruler';add(pageEl,i,r);const t0=slot();for(let k=0;k<4;k++){const m=el('span','',clock(t0+k*1800));m.style.left=k*180.5+'px';r.append(m)}}
  if(single){g.dataset.zone='main';g.style.left='36px';delete g.dataset.left;g.wide=true;pageEl.append(g);fill(g,secs[0]);return}
  cs.dataset.zone='main';add(pageEl,cs,g);let timer;
- if(!secs.length){g.append(el('div','note','GloTV didn’t return anything for this section. Open Settings and choose Reconnect to try again.'));return}
+ if(!secs.length){g.append(el('div','note','GloTV didn’t return anything for this section. Open Settings and choose Update channel list to try again.'));return}
  secs.forEach((s,i)=>{
   if(s.head)cs.append(el('div','head',s.head));const b=el('button','one',s.name||nice(s.title));b.dataset.f='';b.dataset.row='';
   const pick=()=>{if(g.spec===s)return;$$('.on',cs).forEach(x=>x.classList.remove('on'));b.classList.add('on');fill(g,s)};
@@ -550,12 +550,13 @@ function plain(h,p,buttons,pulse){
  add(b,el('h1','',h),el('p','',p));if(pulse){const q=el('div');q.id='pulse';b.append(q)}
  const a=el('div','acts');a.dataset.row='';buttons.forEach(([t,f],i)=>{const x=btn(t,f);if(!i)x.classList.add('main');a.append(x)});b.append(a);pageEl.append(b);if(buttons.length)enter('main');
 }
-function connect(){connected=false;nav.hidden=true;detail.hidden=true;cache.clear();pending.clear();epg.clear();epgWait.clear();epgQ=[];epgBusy=0;TVRemote.disconnect();busyNow=true;plain('Opening GloTV','Getting your channels, movies and shows. This can take up to a minute.',[],true);setTimeout(()=>TVRemote.openSaved(),150)}
+function offline(){connected=false;nav.hidden=true;detail.hidden=true}
+function connect(fresh){fresh=fresh===true;connected=false;nav.hidden=true;detail.hidden=true;cache.clear();pending.clear();epg.clear();epgWait.clear();epgQ=[];epgBusy=0;TVRemote.disconnect();busyNow=true;plain('Opening GloTV',fresh?'Downloading the full channel list. This can take up to a minute.':'Getting your channels, movies and shows.',[],true);setTimeout(()=>TVRemote.openSaved(fresh),fresh?150:0)}
 const forget=['Remove saved account',()=>TVRemote.forget()],leave=['Exit ADOM TV',()=>TVRemote.leave()];
 const SIZES={Standard:1,Large:1.2};let size=load('adom-size','Large');
 function setSize(n){size=SIZES[n]?n:'Large';document.documentElement.style.setProperty('--z',SIZES[size]);store('adom-size',size)}
 setSize(size);
-function settings(){plain('Settings',all.length.toLocaleString()+' channels and '+cats.length+' movie and series categories loaded. Close ADOM TV before you open StbEmu, because both use the same GloTV account.',[['Reconnect',connect],['Text size: '+size,()=>{setSize(size==='Large'?'Standard':'Large');open('Settings');focus($$('#plain .btn')[1])}],['Reset recommendations',()=>{hist=[];store('adom-hist',hist);toast('Recommendations start fresh from now')}],['Transfer from Mac',()=>{TVRemote.disconnect();setTimeout(()=>TVRemote.pair(),200)}],leave,forget]);
+function settings(){plain('Settings',all.length.toLocaleString()+' channels and '+cats.length+' movie and series categories loaded. Close ADOM TV before you open StbEmu, because both use the same GloTV account.',[['Update channel list',()=>connect(true)],['Text size: '+size,()=>{setSize(size==='Large'?'Standard':'Large');open('Settings');focus($$('#plain .btn')[1])}],['Reset recommendations',()=>{hist=[];store('adom-hist',hist);toast('Recommendations start fresh from now')}],['Transfer from Mac',()=>{TVRemote.disconnect();setTimeout(()=>TVRemote.pair(),200)}],leave,forget]);
  $('#plain').append(el('p','fine','Ratings: information courtesy of IMDb (imdb.com), used with permission. This product uses the TMDB API but is not endorsed or certified by TMDB. Viewing history stays on this Fire Stick.'))}
 function landing(){
  connected=false;busyNow=false;nav.hidden=true;detail.hidden=true;

@@ -135,7 +135,7 @@ public final class Shortcut extends Activity {
   d.show();
   d.getButton(-1).setOnClickListener(v->{
    try{Source s=new Source(url.getText().toString(),mac.getText().toString(),portal);
-    url.getText().clear();mac.getText().clear();d.dismiss();connect(s);
+    url.getText().clear();mac.getText().clear();d.dismiss();connect(s,false);
    }catch(Exception e){help.setText(e instanceof Source.Problem?e.getMessage():"Check the full HTTPS address.");}
   });
  }
@@ -150,27 +150,43 @@ public final class Shortcut extends Activity {
    }
   });
  }
- private void connect(Source s){
+ private java.io.File lists(){return new java.io.File(getFilesDir(),"lists.gz");}
+ private void show(Source s)throws Exception{
+  runOnUiThread(()->{if(source==s)run("beginCatalog()");});
+  for(int i=0;i<s.catalog.length();i+=1000){
+   if(s.cancelled)return;
+   org.json.JSONArray batch=new org.json.JSONArray();java.util.List<String> images=new java.util.ArrayList<>();
+   for(int j=i;j<Math.min(i+1000,s.catalog.length());j++){JSONObject item=s.catalog.getJSONObject(j);if(item.has("poster"))images.add(item.getString("poster"));batch.put(item);}
+   String piece=batch.toString();runOnUiThread(()->{if(source==s){pictures.addAll(images);run("appendCatalog("+piece+")");}});
+  }
+  runOnUiThread(()->{if(source==s){working=false;run("showCatalog("+s.vodCategories+")");}});
+ }
+ /** Opens from the saved list at once and signs in behind it. Requests wait their turn, so nothing is sent before sign-in. */
+ private void connect(Source s,boolean quick){
   if(working||source!=null)return;
   source=s;working=true;run("busy('Loading your listings…')");
   pool.execute(()->{
+   long t0=android.os.SystemClock.elapsedRealtime();boolean fast=false;
    try{
     if(ratings==null)ratings=openRatings();s.ratings=ratings;
-    s.load();
-    runOnUiThread(()->{if(source==s)run("beginCatalog()");});
-    for(int i=0;i<s.catalog.length();i+=400){
-     if(s.cancelled)return;
-     org.json.JSONArray batch=new org.json.JSONArray();
-     java.util.List<String> images=new java.util.ArrayList<>();
-     for(int j=i;j<Math.min(i+400,s.catalog.length());j++){
-      JSONObject item=s.catalog.getJSONObject(j);if(item.has("poster"))images.add(item.getString("poster"));batch.put(item);
-     }
-     String piece=batch.toString();
-     runOnUiThread(()->{if(source==s){pictures.addAll(images);run("appendCatalog("+piece+")");}});
+    fast=quick&&s.identity!=null&&s.restore(lists());
+    if(fast){
+     show(s);long t1=android.os.SystemClock.elapsedRealtime();
+     try{s.signIn();}catch(Source.Problem e){throw e;}catch(Exception e){Thread.sleep(2500);if(s.cancelled)return;s.signIn();}
+     android.util.Log.i("ADOM","opened from saved list in "+(t1-t0)+" ms, signed in after "+(android.os.SystemClock.elapsedRealtime()-t0)+" ms: "+s.timing);
+     long age=System.currentTimeMillis()-lists().lastModified();if(age>6*36e5||age<0)runOnUiThread(()->view.postDelayed(()->refresh(s),60000));
+    }else{
+     s.load();show(s);if(s.portal&&s.identity!=null)s.save(lists());
+     android.util.Log.i("ADOM","opened with a full download in "+(android.os.SystemClock.elapsedRealtime()-t0)+" ms");
     }
-    runOnUiThread(()->{if(source==s){working=false;run("showCatalog("+s.vodCategories+")");}});
-   }catch(Exception e){problem(s,e,true);}
+   }catch(Exception e){if(fast)runOnUiThread(()->{if(source==s)run("offline()");});problem(s,e,true);}
   });
+ }
+ /** Downloads a new channel list for next time, but never while something is playing. */
+ private void refresh(Source s){
+  if(source!=s||isFinishing())return;
+  if(Player.now!=null||away){view.postDelayed(()->refresh(s),300000);return;}
+  side.execute(()->{try{Source t=s.twin();t.loadLists();if(source==s&&t.paths.size()>s.paths.size()/2)t.save(lists());}catch(Exception e){}});
  }
  private void launch(Source s,String[] what){runOnUiThread(()->{
   if(source!=s)return;working=false;run("busy('')");
@@ -211,7 +227,7 @@ public final class Shortcut extends Activity {
    pool.execute(()->{
     try{
      Source local=new Source("http://127.0.0.1:18642/"+code,"",false);
-     String data=local.read(local.address);Vault.decode(data);Vault.put(this,data);Vault.read(this);
+     String data=local.read(local.address);Vault.decode(data);Vault.put(this,data);lists().delete();Vault.read(this);
      runOnUiThread(()->{working=false;run("busy('');landing()");});
     }catch(Exception e){runOnUiThread(()->{working=false;run("notice('Transfer did not complete. Check the Mac connection.')");});}
    });
@@ -255,12 +271,12 @@ public final class Shortcut extends Activity {
 
   @JavascriptInterface public boolean saved(){return Vault.prefs(Shortcut.this).contains("enc");}
   @JavascriptInterface public void pair(){runOnUiThread(()->transfer());}
-  @JavascriptInterface public void openSaved(){runOnUiThread(()->{
+  @JavascriptInterface public void openSaved(boolean fresh){runOnUiThread(()->{
    if(working||source!=null||!hasWindowFocus())return;
-   try{tmdbKey=Vault.extra(Shortcut.this,"tmdb");connect(Vault.read(Shortcut.this));}catch(Exception e){run("notice('Transfer this profile again.')");}
+   try{tmdbKey=Vault.extra(Shortcut.this,"tmdb");connect(Vault.read(Shortcut.this),!fresh);}catch(Exception e){run("notice('Transfer this profile again.')");}
   });}
   @JavascriptInterface public void forget(){runOnUiThread(()->new AlertDialog.Builder(Shortcut.this).setTitle("Remove New from ADOM TV?").setMessage("This erases only the local copy inside ADOM TV.")
-   .setNegativeButton("Cancel",null).setPositiveButton("Remove",(d,i)->{Vault.prefs(Shortcut.this).edit().clear().apply();run("landing()");}).show());}
+   .setNegativeButton("Cancel",null).setPositiveButton("Remove",(d,i)->{Vault.prefs(Shortcut.this).edit().clear().apply();lists().delete();run("landing()");}).show());}
 
   @JavascriptInterface public void setup(boolean portal){runOnUiThread(()->openForm(portal));}
   @JavascriptInterface public void start(String ask){runOnUiThread(()->begin(ask));}

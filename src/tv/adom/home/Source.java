@@ -223,13 +223,60 @@ final class Source {
    }
   }
  }
- void loadPortal()throws Exception{
+ void loadPortal()throws Exception{signIn();loadLists();}
+ /** A second reader on the same session, so the list can be refreshed while this one serves the viewer. */
+ Source twin()throws Exception{
+  Source t=new Source(address,mac,true,true);t.address=address;t.identity=identity;t.bearer=bearer;t.random=random;t.notValid=notValid;return t;
+ }
+ /** Saves the lists for a fast start. Returns false, saving nothing, if a link holds account details. */
+ boolean save(File f)throws Exception{
+  String bare=mac.replace(":","").toLowerCase(Locale.ROOT);File tmp=new File(f.getPath()+".new");boolean clean=paths.size()>0&&vodCategories.length()>0;
+  try(Writer w=new OutputStreamWriter(new java.util.zip.GZIPOutputStream(new FileOutputStream(tmp),65536),"UTF-8")){
+   w.write("adom-lists-1\n"+vodCategories.toString().replace("\n"," ")+"\n");
+   for(int i=0;clean&&i<paths.size();i++){
+    String cmd=paths.get(i),low=cmd.toLowerCase(Locale.ROOT);JSONObject o=catalog.getJSONObject(i);
+    if(low.replace("%3a","").replace(":","").contains(bare)||!bearer.isEmpty()&&cmd.contains(bearer)){clean=false;break;}
+    w.write(flat(o.getString("title"))+"\t"+flat(o.getString("genre"))+"\t"+(o.optBoolean("guide")?"1":"0")+"\t"+flat(channelIds.containsKey(i)?channelIds.get(i):"")+"\t"+flat(cmd)+"\n");
+   }
+   w.write("end\n");
+  }
+  if(!clean||!tmp.renameTo(f)){tmp.delete();return false;}return true;
+ }
+ static String flat(String s){return s.replaceAll("[\\t\\r\\n]"," ");}
+ /** Fills the lists from a saved file. False, with nothing kept, when it is missing or damaged. */
+ boolean restore(File f){
+  if(!f.exists())return false;boolean done=false;
+  try(BufferedReader r=new BufferedReader(new InputStreamReader(new java.util.zip.GZIPInputStream(new FileInputStream(f),65536),"UTF-8"),65536)){
+   if(!"adom-lists-1".equals(r.readLine()))return false;
+   JSONArray c=new JSONArray(r.readLine());for(int i=0;i<c.length();i++){vodCategories.put(c.getJSONObject(i));vodAllowed.add(c.getJSONObject(i).getString("id"));}
+   for(String l;(l=r.readLine())!=null;){
+    if(l.equals("end")){done=paths.size()>0;break;}
+    String[] p=l.split("\t",5);int at=paths.size();add(p[0],p[1],"",p[4],"Live TV","");
+    if(paths.size()>at){channelIds.put(at,p[3]);if(p[2].equals("1"))catalog.getJSONObject(at).put("guide",true);}
+   }
+  }catch(Exception e){done=false;}
+  if(!done){paths.clear();channelIds.clear();vodAllowed.clear();while(catalog.length()>0)catalog.remove(catalog.length()-1);while(vodCategories.length()>0)vodCategories.remove(vodCategories.length()-1);}
+  return done;
+ }
+ /** GloTV sometimes answers a sign-in step with an empty list. The same request works moments later, so repeat it twice at most. */
+ JSONObject answer(String type,String action,String extra)throws Exception{
+  for(int i=0;;i++){
+   long t=System.nanoTime();Object v=request(type,action,extra);timing+=action+(v instanceof JSONObject?" ":" (empty) ")+(System.nanoTime()-t)/1000000+" ms; ";
+   if(v instanceof JSONObject)return (JSONObject)v;
+   if(i==2)throw new Problem("GloTV is sending empty replies right now. Wait a minute, then choose Try again.");
+   Thread.sleep(1500*(i+1));if(cancelled)throw new InterruptedIOException();
+  }
+ }
+ /** Step names and durations only, for the device log. */
+ volatile String timing="";
+ void signIn()throws Exception{
+  bearer="";timing="";
   step="address";resolveHome();
-  JSONObject auth=(JSONObject)request("stb","handshake",identity==null?"":"&token=&prehash="+enc(identity.getString("prehash")));
+  JSONObject auth=answer("stb","handshake",identity==null?"":"&token=&prehash="+enc(identity.getString("prehash")));
   bearer=auth.getString("token");
   if(bearer.isEmpty()||bearer.indexOf('\n')>=0||bearer.indexOf('\r')>=0)throw new Problem("The provider did not open a session.");
   random=auth.optString("random");notValid=auth.optInt("not_valid",0)!=0?1:0;
-  JSONObject profile=(JSONObject)request("stb","get_profile",profileFields());
+  JSONObject profile=answer("stb","get_profile",profileFields());
   String status=profile.isNull("status")?null:profile.optString("status");
   boolean blockedFlag=profile.optBoolean("blocked")||profile.optInt("blocked",0)!=0;
   boolean blockFlag=profile.optBoolean("block")||profile.optInt("block",0)!=0;
@@ -254,6 +301,8 @@ final class Source {
    if(explain.matches("(?s).*(too many connections|connection limit|already connected|already logged in).*"))throw new Problem("The provider reports another active session. No stream was opened.");
    throw new Problem(issue);
   }
+ }
+ void loadLists()throws Exception{
   JSONArray groups=(JSONArray)request("itv","get_genres","");
   Map<String,String> tags=new HashMap<>();Set<String> hide=new HashSet<>();
   for(int i=0;i<groups.length();i++){
@@ -307,9 +356,9 @@ final class Source {
   String extra="&movie_id="+enc(ask.optString("movie","0"))+"&season_id="+enc(ask.optString("season","0"))+"&episode_id="+enc(ask.optString("episode","0"))
    +"&category="+enc(cat)+"&fav=0&sortby=added&hd=0&not_ended=0&p="+Math.max(1,ask.optInt("page",1))+(search.isEmpty()?"":"&search="+enc(search));
   String raw=fetch("vod","get_ordered_list",extra);
-  if(!raw.trim().startsWith("{"))throw new Problem("Your GloTV session ended. Open Settings and choose Reconnect.");
+  if(!raw.trim().startsWith("{"))throw new Problem("Your GloTV session ended. Open Settings and choose Update channel list.");
   JSONObject js=new JSONObject(raw).optJSONObject("js");
-  if(js==null)throw new Problem("Your GloTV session ended. Open Settings and choose Reconnect.");
+  if(js==null)throw new Problem("Your GloTV session ended. Open Settings and choose Update channel list.");
   JSONArray rows=js.optJSONArray("data"),out=new JSONArray();
   for(int i=0;rows!=null&&i<rows.length();i++){
    JSONObject r=rows.getJSONObject(i),o=new JSONObject();
