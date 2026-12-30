@@ -116,6 +116,18 @@ public final class Shortcut extends Activity {
    String js="rateReply("+id+","+data+")";runOnUiThread(()->run(js));
   });
  }
+ /** Original language of a title ("hi", "ko", "en"), remembered for good; "" when there is no confident match. */
+ private void origin(int id,String title,String year,boolean series){
+  if(tmdbKey.isEmpty()){run("originReply("+id+",null)");return;}
+  side.execute(()->{
+   SharedPreferences p=getSharedPreferences("origin",0);String k=(series?"1":"0")+year+Ratings.norm(Ratings.tidy(title)),o=p.getString(k,null);
+   if(o==null)try{
+    JSONObject r=Tmdb.fetch(tmdbKey,title,year,series);o=r==null?"":r.optString("o");if(!o.matches("[a-z]{2,3}"))o="";
+    if(p.getAll().size()>8000)p.edit().clear().apply();p.edit().putString(k,o).apply();
+   }catch(Exception e){o=null;}
+   String js="originReply("+id+","+(o==null?"null":JSONObject.quote(o))+")";runOnUiThread(()->run(js));
+  });
+ }
  private void drop(){
   Source prev=source;source=null;working=false;stream=null;pictures.clear();if(prev!=null)prev.cancel();
  }
@@ -285,6 +297,7 @@ public final class Shortcut extends Activity {
   @JavascriptInterface public void upNext(String name){runOnUiThread(()->{if(Player.now!=null)Player.now.next=name;});}
   @JavascriptInterface public String logos(){try(InputStream in=getAssets().open("logos/index.json");ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[16384];int n;while((n=in.read(b))!=-1)out.write(b,0,n);return out.toString("UTF-8");}catch(Exception e){return "{}";}}
   @JavascriptInterface public void rate(int id,String title,String year,boolean series){runOnUiThread(()->score(id,title,year,series));}
+  @JavascriptInterface public void origin(int id,String title,String year,boolean series){runOnUiThread(()->Shortcut.this.origin(id,title,year,series));}
   @JavascriptInterface public void allow(String url){if(url.matches("https?://[^@\\s]{4,900}"))pictures.add(url);}
   @JavascriptInterface public void epg(int id,int index){guide(id,index);}
   @JavascriptInterface public void vod(int id,String ask){library(id,ask);}

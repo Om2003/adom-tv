@@ -19,7 +19,7 @@ final class Tmdb {
   if(best==null)return null;
   JSONArray g=new JSONArray(),ids=best.optJSONArray("genre_ids");for(int i=0;ids!=null&&i<ids.length();i++){String n=genre(ids.getInt(i));if(!n.isEmpty())g.put(n);}
   boolean enough=best.optInt("vote_count")>=MIN_VOTES;
-  return new JSONObject().put("r",enough?Math.round(best.optDouble("vote_average",0)*10)/10.0:0).put("v",best.optInt("vote_count")).put("g",g).put("src","TMDB");
+  return new JSONObject().put("r",enough?Math.round(best.optDouble("vote_average",0)*10)/10.0:0).put("v",best.optInt("vote_count")).put("g",g).put("src","TMDB").put("o",best.optString("original_language",""));
  }
  static JSONObject fetch(String key,String title,String when,boolean series)throws Exception{
   int y=Ratings.year(when);if(y==0)return null;

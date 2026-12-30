@@ -297,28 +297,50 @@ let cont=load('adom-cont',[]),recent=load('adom-recent',[]);
 let hist=load('adom-hist',[]),playing=null,pool=new Map(load('adom-pool',[]).map(x=>[x.id,x])),poolDirty=false;
 const langOf=x=>{const c=cats.find(c=>c.id===x.cat);return c?place(c.title).head:''};
 const people=x=>(x.act||'').split(',').map(t=>t.trim().toLowerCase()).filter(t=>t.length>3).slice(0,6);
-const slim=x=>({k:'vod',kind:'title',id:x.id,t:x.t,p:x.p,y:x.y,g:x.g,d:(x.d||'').slice(0,220),act:(x.act||'').slice(0,110),dir:x.dir,series:x.series,cat:x.cat,cmd:x.cmd,min:x.min,im:x.im});
-function keep(items){for(const x of items)if(x.kind==='title'&&x.p&&x.cat){pool.delete(x.id);pool.set(x.id,slim(x));poolDirty=true}while(pool.size>1800)pool.delete(pool.keys().next().value)}
+const slim=x=>({k:'vod',kind:'title',id:x.id,t:x.t,p:x.p,y:x.y,g:x.g,d:(x.d||'').slice(0,220),act:(x.act||'').slice(0,110),dir:x.dir,series:x.series,cat:x.cat,cmd:x.cmd,min:x.min,im:x.im,o:x.o,oDone:x.oDone});
+function keep(items){for(const x of items)if(x.kind==='title'&&x.p&&x.cat){const had=pool.get(x.id);if(had){x.o=x.o||had.o;x.oDone=had.oDone}pool.delete(x.id);pool.set(x.id,slim(x));poolDirty=true}while(pool.size>1800)pool.delete(pool.keys().next().value)}
 function watched(at,len){ // seconds reached and length, reported when the player closes
  progress(at,len);const x=playing;playing=null;if(!x||!len)return;const part=at/len;
  const w=part>.6?3:at>900?2:at<150?-.7:1,old=hist.find(h=>h.id===x.id);
  if(old){old.w=Math.min(6,Math.max(-1,old.w+(w>0?w*.5:w*.3)));old.at=Date.now()}else hist.unshift({...slim(x),lang:langOf(x),w,at:Date.now()});
  hist=hist.sort((a,b)=>b.at-a.at).slice(0,150);store('adom-hist',hist);
 }
+/* ---------- where a title was made: Indian originals come first, dubbed foreign ones are kept but limited ---------- */
+const INDIAN=new Set('hi gu ta te ml kn mr bn pa ur bh or as sa ne kok mai raj'.split(' '));
+const NAMES=/\b(khan|kumar|kumari|singh|kapoor|kapur|sharma|verma|gupta|patel|shah|mehta|joshi|desai|trivedi|pandey|pandit|mishra|tiwari|tripathi|shukla|yadav|chopra|malhotra|khanna|bachchan|devgn|devgan|deol|dutt|roy|sen|bose|ghosh|das|chatterjee|mukherjee|banerjee|rao|reddy|naidu|nair|menon|pillai|iyer|raj|raja|ram|krishna|prasad|babu|devi|rani|bhatt|bhat|pawar|patil|kulkarni|deshmukh|deshpande|gaikwad|shinde|jadhav|more|naik|shetty|hegde|gowda|sethupathi|vijay|ajith|suriya|surya|karthi|dhanush|prabhas|mahesh|arjun|allu|ravi|teja|nani|mohanlal|mammootty|fahadh|faasil|tovino|dulquer|salmaan|prithviraj|sukumaran|nayanthara|samantha|rashmika|mandanna|tamannaah|bhatia|trisha|krishnan|anushka|deepika|padukone|priyanka|alia|kiara|advani|kriti|sanon|shraddha|taapsee|pannu|vidya|balan|rajkummar|ayushmann|khurrana|nawazuddin|siddiqui|manoj|bajpayee|pankaj|irrfan|naseeruddin|anupam|kher|paresh|rawal|boman|irani|johny|lever|akshay|ajay|sanjay|sunil|anil|jackie|shroff|saif|shahid|hrithik|roshan|ranveer|ranbir|varun|dhawan|sidharth|kartik|aaryan|vicky|kaushal|emraan|hashmi|abhishek|aishwarya|rekha|madhuri|dixit|sridevi|juhi|chawla|kajol|karisma|kareena|raveena|tandon|shilpa|gandhi|thakkar|thakur|chauhan|rathod|solanki|parmar|dave|vyas|pathak|gohil|kaur|gill|sandhu|dhillon|dosanjh|grewal|brar)\b/i;
+const KOREAN=/\b(kim|lee|park|choi|jung|jeong|jang|cho|kang|yoon|lim|shin|seo|kwon|hwang|ahn|song|yoo|hong|bae|baek|moon|nam|noh|oh|ryu|son|cha|gong|ko|han)\s+[a-z]+-[a-z]+/i;
+/* 1 = Indian, -1 = foreign, 0 = can't tell yet. A looked-up language always wins over the guess. */
+function made(x){
+ if(x.o)return INDIAN.has(x.o)?1:-1;
+ const c=(cats.find(c=>c.id===x.cat)||{}).title||'',act=x.act||'';
+ if(KOREAN.test(act)||/DRAMAS|KOREAN|TURKISH|ENGLISH|\bENG\b/i.test(c))return -1;if(NAMES.test(act)||/SOUTH|GUJARATI|NATAK/i.test(c))return 1;
+ const dubbed=/ DUB\b/i.test(c)||/[(\[][^)\]]*(hindi|tamil|telugu|dub)[^)\]]*[)\]]/i.test(x.t);
+ return dubbed?(act.split(',').length>2?-1:0):ACROSS.test(c)?1:0;
+}
+const originWait=new Map();
+function originReply(id,o){const x=originWait.get(id);originWait.delete(id);if(!x)return;if(o===null){x.oTry=(x.oTry||0)+1;return}x.oDone=true;if(o)x.o=o;const h=hist.find(h=>h.id===x.id);if(h&&o)h.o=o;poolDirty=true}
+function findOrigins(list,most){for(const x of list){if(most<=0||originWait.size>=40)return;if(x.o||x.oDone||x.oTry>2||!x.y||x.asking&&originWait.has(x.asking))continue;x.asking=++seq;originWait.set(x.asking,x);TVRemote.origin(x.asking,x.t,x.y,!!x.series);most--}}
 function taste(from){
- const T={g:{},l:{},p:{},n:0},bump=(o,k,v)=>{if(k)o[k]=(o[k]||0)+v};
- for(const h of from){const w=h.w*Math.pow(.5,(Date.now()-h.at)/(45*864e5)),g=real(h);if(w>0)T.n+=w;g.forEach(k=>bump(T.g,k,w/Math.sqrt(g.length)));bump(T.l,h.lang||langOf(h),w);people(h).forEach(k=>bump(T.p,k,w))}
+ const T={g:{},l:{},p:{},n:0,f:0},bump=(o,k,v)=>{if(k)o[k]=(o[k]||0)+v};
+ for(const h of from){const w=h.w*Math.pow(.5,(Date.now()-h.at)/(45*864e5)),g=real(h);if(w>0){T.n+=w;if(made(h)<0)T.f+=w}g.forEach(k=>bump(T.g,k,w/Math.sqrt(g.length)));bump(T.l,h.lang||langOf(h),w);people(h).forEach(k=>bump(T.p,k,w))}
  return T;
 }
 function rank4(T,x){
  const g=real(x),n=Math.max(1,T.n),r=x.im&&x.im.r?x.im.r:0,sure=x.im?Math.min(1,Math.log10(1+x.im.v)/4):0;
- return 2.4*g.reduce((s,k)=>s+(T.g[k]||0),0)/Math.sqrt(g.length||1)/n+1.6*(T.l[langOf(x)]||0)/n+1.2*Math.min(1,people(x).reduce((s,k)=>s+(T.p[k]||0),0)/n)+(r?.55*(r-6.3)*sure:-.25)+(+x.y>=new Date().getFullYear()-2?.25:0);
+ return 2.4*g.reduce((s,k)=>s+(T.g[k]||0),0)/Math.sqrt(g.length||1)/n+1.6*(T.l[langOf(x)]||0)/n+1.2*Math.min(1,people(x).reduce((s,k)=>s+(T.p[k]||0),0)/n)+(r?.55*(r-6.3)*sure:-.25)+(+x.y>=new Date().getFullYear()-2?.25:0)+[-1.1,-.3,.6][made(x)+1]*(1-T.f/n);
 }
 const film=x=>x.t.toLowerCase().replace(/[\[(].*?[\])]/g,' ').replace(/\b(4k|uhd|fhd|hd|3d|cam|hdcam|dubbed)\b/g,' ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 function choose(T,not,n=30,test){
- const seen={},names=new Set([...hist.map(film),...cont.map(e=>film(e.x))]),out=[];const a=[...pool.values()].filter(x=>!not.has(x.id)&&(!test||test(x))).map(x=>[rank4(T,x),x]).sort((p,q)=>q[0]-p[0]);
- for(const [,x] of a){const g=real(x)[0]||'?',nm=film(x);if(names.has(nm)||(seen[g]||0)>=Math.ceil(n/3))continue;names.add(nm);seen[g]=(seen[g]||0)+1;out.push(x);if(out.length>=n)break}
- return out;
+ // room for dubbed foreign titles: about one in ten, more only if that is what gets watched here
+ const share=T.f/Math.max(1,T.n),some=Math.round(n*Math.max(.1,Math.min(.6,share))),seen={},home=[],far=[];
+ const names=new Set([...hist.map(film),...cont.map(e=>film(e.x))]);
+ const a=[...pool.values()].filter(x=>!not.has(x.id)&&(!test||test(x))).map(x=>[rank4(T,x),x]).sort((p,q)=>q[0]-p[0]);
+ for(const [r,x] of a){
+  const g=real(x)[0]||'?',nm=film(x),to=made(x)<0?far:home;if(names.has(nm)||to.length>=(to===far?some:n)||(seen[g]||0)>=Math.ceil(n/3))continue;
+  names.add(nm);if(to===home)seen[g]=(seen[g]||0)+1;to.push([r,x]);if(home.length>=n&&far.length>=some)break;
+ }
+ if(share>=.3)return home.concat(far).sort((p,q)=>q[0]-p[0]).slice(0,n).map(p=>p[1]);
+ const out=home.slice(0,n-far.length).map(p=>p[1]);far.forEach((f,k)=>out.splice(Math.min(out.length,8+k*9),0,f[1]));return out;
 }
 function suggestions(){
  const liked=hist.filter(h=>h.w>0),sv=saved.filter(s=>s.k==='vod').map(s=>({...s,w:2,at:Date.now()-20*864e5})),from=[...hist,...sv.filter(s=>!hist.some(h=>h.id===s.id))];
@@ -328,13 +350,14 @@ function suggestions(){
  return out;
 }
 function topRated(lang,title){
- const a=[...pool.values()].filter(x=>langOf(x)===lang&&x.im&&x.im.src==='IMDb'&&x.im.r>=7&&x.im.v>=(lang==='Gujarati'?150:2000)).sort((p,q)=>q.im.r-p.im.r).slice(0,30);
+ const a=[...pool.values()].filter(x=>langOf(x)===lang&&(lang==='English'||made(x)>0)&&x.im&&x.im.src==='IMDb'&&x.im.r>=7&&x.im.v>=(lang==='Gujarati'?150:2000)).sort((p,q)=>q.im.r-p.im.r).slice(0,30);
  a.forEach(x=>TVRemote.allow(x.p));return a.length>=6&&{title,items:a};
 }
 /* While Home sits idle, read a few more library pages so there is more to recommend from. */
 let idleAt=Date.now(),crawl=load('adom-crawl',{}),crawled=0;
 setInterval(async()=>{
  if(poolDirty&&Date.now()-idleAt>8000){poolDirty=false;store('adom-pool',[...pool.values()])}
+ if(connected&&!document.hidden&&!now&&Date.now()-idleAt>5000&&originWait.size<4){const T=taste(hist);findOrigins([...hist.map(h=>pool.get(h.id)||h),...[...pool.values()].filter(x=>!x.o&&!x.oDone).map(x=>[rank4(T,x),x]).sort((p,q)=>q[0]-p[0]).map(p=>p[1])],6)}
  if(!connected||document.hidden||now||busyNow||crawled>=45||Date.now()-idleAt<12000||!detail.hidden)return;
  const T=taste(hist),fav=['Hindi','English','Gujarati'].concat(Object.keys(T.l));
  const want=cats.filter(c=>fav.includes(place(c.title).head)&&!/CAM|KIDS|RELIGIOUS|SHORT/i.test(c.title)).sort((a,b)=>(crawl[a.id]||0)-(crawl[b.id]||0)||rank(a.title)-rank(b.title))[0];
@@ -439,14 +462,14 @@ function sports(){rowsPage([chRow('Live right now',liveNow()),{title:'Choose a s
 function rowsPage(list){
  const art=el('div');art.id='art';const bill=el('div');bill.id='bill';
  const rows=el('div','scroller');rows.id='rows';rows.dataset.zone='main';rows.dataset.up='nav';
- add(pageEl,art,bill,rows);for(const s of list)if(s)rows.append(rowOf(s));ahead(rows,0);
+ add(pageEl,art,bill,rows);for(const s of list)if(s&&s.title)rows.append(rowOf(s));ahead(rows,0);
 }
 function home(){
  const mine=myList();
  mine.forEach(x=>x.p&&TVRemote.allow(x.p));const sug=suggestions();
  // Home stays short; everything else lives under its own tab
- rowsPage([contRow(),recentRow(),sug[0]||sug[1],libRow(/^HINDI MOVIES \| LATEST/i,'New Hindi movies'),mine.length&&{title:'My List',items:mine.slice(0,40)},chRow('Hindi news',hindiNews()),
-  {title:'Sports',items:sportTiles('Sports')},libRow(/^HINDI \| WEB SERIES$/i,'Hindi web series'),topRated('Hindi','Top rated in Hindi'),libRow(/^ENGLISH MOVIES \| LATEST/i,'New English movies'),libRow(/^GUJARATI \| MOVIES/i,'Gujarati movies')]);
+ rowsPage([contRow(),recentRow(),sug[0]||sug[1],{...libRow(/^HINDI MOVIES \| LATEST/i,'New Hindi movies'),indian:true},mine.length&&{title:'My List',items:mine.slice(0,40)},chRow('Hindi news',hindiNews()),
+  {title:'Sports',items:sportTiles('Sports')},{...libRow(/^HINDI \| WEB SERIES$/i,'Hindi web series'),indian:true},topRated('Hindi','Top rated in Hindi'),libRow(/^ENGLISH MOVIES \| LATEST/i,'New English movies'),libRow(/^GUJARATI \| MOVIES/i,'Gujarati movies')]);
 }
 function rowOf(s){
  const r=el('div','row'),t=el('div','track');r.dataset.row='';r.spec=s;add(r,el('h2','',s.title),t);
@@ -459,8 +482,9 @@ async function more(r){
  try{
   const d=await vod({...(r.spec.ask||{cat:r.spec.cat}),page:r.pageNo+1});if(v!==view||!r.isConnected)return;
   const h=$('.wait',t),had=h===document.activeElement;r.pageNo++;
-  const cs=d.items.map(card);t.append(...cs);h?.remove();r.classList.add('poster-row');if(r.spec.cat&&r.pageNo>=3&&r.pageNo*d.per<d.total&&!r.full){r.full=true;t.append(card({k:'topic',t:'See all',sub:d.total.toLocaleString()+' titles',go:()=>seeAll({title:r.spec.title,cat:r.spec.cat})}))}
-  if(!cs.length||r.pageNo*d.per>=d.total||r.pageNo>=6)r.full=true;
+  let its=d.items;if(r.spec.indian){r.late=(r.late||[]).concat(its.filter(x=>made(x)<0));its=its.filter(x=>made(x)>=0);findOrigins(d.items.map(x=>pool.get(x.id)).filter(Boolean),14);if(r.pageNo>=3||!d.items.length||r.pageNo*d.per>=d.total){its=its.concat(r.late);r.late=[]}}
+  const cs=its.map(card);t.append(...cs);if(cs.length||r.pageNo>=3||r.pageNo*d.per>=d.total)h?.remove();else setTimeout(()=>more(r),0);r.classList.add('poster-row');if(r.spec.cat&&r.pageNo>=3&&r.pageNo*d.per<d.total&&!r.full){r.full=true;t.append(card({k:'topic',t:'See all',sub:d.total.toLocaleString()+' titles',go:()=>seeAll({title:r.spec.title,cat:r.spec.cat})}))}
+  if(!cs.length&&!r.late?.length||r.pageNo*d.per>=d.total||r.pageNo>=6)r.full=true;
   if(!$('.card',t))drop(r,had);else if(had)focus($('.card',t));
  }catch(e){if(v!==view||!r.isConnected)return;r.full=true;const h=$('.wait',t);if(h){h.textContent='Couldn’t load. Press OK to retry.';h.onclick=()=>{r.full=false;h.textContent='Loading';h.onclick=null;more(r)}}toast(String(e))}
  finally{r.loading=false}
