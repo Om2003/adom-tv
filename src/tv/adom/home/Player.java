@@ -46,10 +46,8 @@ public final class Player extends Activity {
   if(++ticks%15==0&&screen.isPlaying())Shortcut.tell("progress("+p/1000+","+d/1000+")");
   int left=(d-p)/1000;boolean offer=!next.isEmpty()&&!cancelled&&d>180000&&left<=20;
   if(offer)nextBox.setText("▶  Next episode"+(autos<4?"  "+Math.max(0,left):""));
-  nextBox.setVisibility(offer?View.VISIBLE:View.GONE);lift();
+  nextBox.setVisibility(offer?View.VISIBLE:View.GONE);
  }};
- /** The button sits in the bottom corner, and moves above the title and progress bar while those are showing. */
- void lift(){nextBox.setTranslationY(panel.getVisibility()==View.VISIBLE?-Math.max(0,panel.getHeight()-dp(70)):0);}
  void goNext(){int n=autos;report();nextBox.setVisibility(View.GONE);ready=false;screen.stopPlayback();next="";autos=n;info("Opening the next episode…");panel.setVisibility(View.VISIBLE);timer.removeCallbacksAndMessages(null);timer.postDelayed(()->fail(""),40000);Shortcut.tell("goNext()");}
  static String clock(int ms){int s=Math.max(0,ms/1000);return s>=3600?String.format(java.util.Locale.US,"%d:%02d:%02d",s/3600,s/60%60,s%60):String.format(java.util.Locale.US,"%d:%02d",s/60,s%60);}
  void refresh(){
@@ -59,8 +57,8 @@ public final class Player extends Activity {
   bar.setVisibility(View.VISIBLE);bar.setProgress((int)(1000L*p/d));time.setText(clock(p)+" / "+clock(d));
  }
  final Runnable tick=new Runnable(){public void run(){refresh();if(panel.getVisibility()==View.VISIBLE)ui.postDelayed(this,500);}};
- final Runnable hide=()->{if(ready&&!failed&&screen.isPlaying()){panel.setVisibility(View.GONE);lift();}};
- void showPanel(){panel.setVisibility(View.VISIBLE);panel.post(this::lift);ui.removeCallbacks(tick);ui.removeCallbacks(hide);ui.post(tick);ui.postDelayed(hide,4000);}
+ final Runnable hide=()->{if(ready&&!failed&&screen.isPlaying())panel.setVisibility(View.GONE);};
+ void showPanel(){panel.setVisibility(View.VISIBLE);ui.removeCallbacks(tick);ui.removeCallbacks(hide);ui.post(tick);ui.postDelayed(hide,4000);}
  final Runnable seek=()->{if(target>=0&&ready){screen.seekTo(target);target=-1;}};
  @Override protected void onCreate(Bundle saved){
   super.onCreate(saved);
@@ -76,7 +74,7 @@ public final class Player extends Activity {
   box.addView(panel,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
   nextBox=new TextView(this);nextBox.setTextSize(14);nextBox.setTextColor(0xff111111);nextBox.setTypeface(Typeface.DEFAULT_BOLD);nextBox.setSingleLine(true);nextBox.setEllipsize(android.text.TextUtils.TruncateAt.END);nextBox.setPadding(dp(14),dp(7),dp(14),dp(7));nextBox.setVisibility(View.GONE);
   GradientDrawable pill=new GradientDrawable();pill.setColor(0xfff5f3ee);pill.setCornerRadius(dp(8));pill.setStroke(dp(2),GOLD);nextBox.setBackground(pill);
-  FrameLayout.LayoutParams at=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.RIGHT);at.setMargins(0,0,dp(36),dp(26));box.addView(nextBox,at);setContentView(box);
+  FrameLayout.LayoutParams at=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.RIGHT);at.setMargins(0,0,dp(30),dp(12));box.addView(nextBox,at);setContentView(box);
   String[] what=Shortcut.takeStream();if(what==null){finish();return;}
   title.setText(what[1]);sub.setText(what[2]);live=!"vod".equals(what[3]);from=Integer.parseInt(what[4]);alts="1".equals(what[5]);now=this;ui.postDelayed(watch,1000);Shortcut.tell("started()");
   bar.setVisibility(View.GONE);info("Opening…");
