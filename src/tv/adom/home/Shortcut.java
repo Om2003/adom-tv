@@ -1,0 +1,289 @@
+package tv.adom.home;
+
+import android.app.Activity;
+import android.content.*;
+import android.app.AlertDialog;
+import android.text.InputType;
+import android.widget.*;
+import java.util.concurrent.*;
+import org.json.JSONObject;
+import android.os.Bundle;
+import android.net.Uri;
+import android.view.View;
+import android.view.KeyEvent;
+import android.view.inputmethod.InputMethodManager;
+import android.webkit.*;
+import android.widget.Toast;
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
+
+public final class Shortcut extends Activity {
+ private static final String ORIGIN="https://adom.invalid/";
+ private WebView view;
+ private boolean ready=false;
+ private void run(String js){if(ready)view.evaluateJavascript(js,null);}
+ private void fullscreen(){getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);}
+ @Override public void onCreate(Bundle state){
+  super.onCreate(state);
+  fullscreen();
+  view=new WebView(this);
+  view.setBackgroundColor(0xff0b0c0f);
+  view.setFocusable(true);view.setFocusableInTouchMode(true);
+  view.setVerticalScrollBarEnabled(false);view.setHorizontalScrollBarEnabled(false);
+  view.setOverScrollMode(View.OVER_SCROLL_NEVER);
+  WebSettings s=view.getSettings();
+  s.setJavaScriptEnabled(true);
+  s.setDomStorageEnabled(true);s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+  s.setAllowContentAccess(false);s.setAllowFileAccess(false);
+  s.setAllowFileAccessFromFileURLs(false);s.setAllowUniversalAccessFromFileURLs(false);
+  s.setSupportMultipleWindows(false);s.setJavaScriptCanOpenWindowsAutomatically(false);
+  s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);
+  s.setMediaPlaybackRequiresUserGesture(true);
+  s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+  CookieManager.getInstance().setAcceptCookie(false);
+  view.setWebViewClient(new WebViewClient(){
+   public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return true;}
+   public boolean shouldOverrideUrlLoading(WebView w,String url){return true;}
+   public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest req){
+    Uri u=req.getUrl();
+    if(("https".equals(u.getScheme())||"http".equals(u.getScheme())) && "GET".equals(req.getMethod()) && !req.isForMainFrame() && pictures.contains(u.toString()))return null;
+    return new WebResourceResponse("text/plain","utf-8",new ByteArrayInputStream(new byte[0]));
+   }
+   public void onPageFinished(WebView w,String url){ready=true;w.requestFocus();run("window.tvStart && tvStart()");}
+  });
+  view.addJavascriptInterface(new Remote(),"TVRemote");
+  setContentView(view);view.requestFocus();
+  try(InputStream in=getAssets().open("home.html"); ByteArrayOutputStream out=new ByteArrayOutputStream()){
+   byte[] b=new byte[32768];int n;while((n=in.read(b))!=-1)out.write(b,0,n);
+   view.loadDataWithBaseURL(ORIGIN,out.toString("UTF-8"),"text/html","UTF-8",null);
+  }catch(Exception e){Toast.makeText(this,"Unable to load ADOM",Toast.LENGTH_LONG).show();finish();}
+ }
+ private final ExecutorService pool=Executors.newSingleThreadExecutor();
+ private final java.util.Set<String> pictures=java.util.Collections.newSetFromMap(new ConcurrentHashMap<String,Boolean>());
+ private Source source;
+ private boolean working=false;
+ private static String[] stream;
+ static String[] takeStream(){String[] s=stream;stream=null;return s;}
+ private static volatile int[] seen;
+ static void watched(int at,int length){seen=new int[]{at,length};}
+ private final ExecutorService side=Executors.newSingleThreadExecutor();
+ private Ratings ratings;private String tmdbKey="";
+ /** Copied out of the APK once per version, then memory-mapped so it costs almost no RAM. */
+ private Ratings openRatings(){
+  try{
+   java.io.File f=new java.io.File(getFilesDir(),"ratings-"+getPackageManager().getPackageInfo(getPackageName(),0).versionCode+".bin");
+   if(!f.exists()){
+    java.io.File[] old=getFilesDir().listFiles((d,n)->n.startsWith("ratings-"));if(old!=null)for(java.io.File o:old)o.delete();
+    java.io.File tmp=new java.io.File(getFilesDir(),"ratings-new");
+    try(InputStream in=getAssets().open("ratings.bin");java.io.FileOutputStream out=new java.io.FileOutputStream(tmp)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}
+    if(!tmp.renameTo(f))return null;
+   }
+   try(java.io.RandomAccessFile r=new java.io.RandomAccessFile(f,"r")){return new Ratings(r.getChannel().map(java.nio.channels.FileChannel.MapMode.READ_ONLY,0,r.length()));}
+  }catch(Exception e){return null;}
+ }
+ private void score(int id,String title,String year,boolean series){
+  if(tmdbKey.isEmpty()){run("rateReply("+id+",null)");return;}
+  side.execute(()->{
+   SharedPreferences p=getSharedPreferences("tmdb",0);String k=(series?"1":"0")+year+Ratings.norm(title),data="null";
+   try{
+    String had=p.getString(k,"");long now=System.currentTimeMillis()/1000;int bar=had.indexOf('|');
+    if(bar>0&&Long.parseLong(had.substring(0,bar))>now)data=had.substring(bar+1);
+    else{
+     JSONObject r=Tmdb.fetch(tmdbKey,title,year,series);data=r==null?"null":r.toString();
+     if(p.getAll().size()>4000)p.edit().clear().apply();
+     p.edit().putString(k,(now+(r==null||r.optDouble("r")==0?5:30)*86400L)+"|"+data).apply();
+    }
+   }catch(Exception e){data="null";}
+   String js="rateReply("+id+","+data+")";runOnUiThread(()->run(js));
+  });
+ }
+ private void drop(){
+  Source prev=source;source=null;working=false;stream=null;pictures.clear();if(prev!=null)prev.cancel();
+ }
+ private void openForm(boolean portal){
+  if(isFinishing()||working||source!=null||!hasWindowFocus())return;
+  LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(55,14,55,10);
+  TextView help=new TextView(this);
+  help.setText(portal?"Only use a portal and MAC approved for this player. Signing in may end another session.":"Use your provider’s secure playlist link. Only sign in if it is safe to use this player.");
+  box.addView(help);
+  EditText url=new EditText(this);url.setHint(portal?"HTTPS portal address":"HTTPS playlist address");url.setSingleLine(true);url.setSaveEnabled(false);
+  url.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);box.addView(url);
+  EditText mac=new EditText(this);mac.setHint("Provider-assigned MAC");mac.setSingleLine(true);mac.setSaveEnabled(false);
+  mac.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);if(portal)box.addView(mac);
+  AlertDialog d=new AlertDialog.Builder(this).setTitle(portal?"Connect a Stalker portal":"Open a playlist").setView(box)
+   .setNegativeButton("Cancel",null).setPositiveButton("Connect",null).create();
+  d.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+  d.show();
+  d.getButton(-1).setOnClickListener(v->{
+   try{Source s=new Source(url.getText().toString(),mac.getText().toString(),portal);
+    url.getText().clear();mac.getText().clear();d.dismiss();connect(s);
+   }catch(Exception e){help.setText(e instanceof Source.Problem?e.getMessage():"Check the full HTTPS address.");}
+  });
+ }
+ private void problem(Source s,Exception e,boolean clear){
+  runOnUiThread(()->{if(source!=s)return;working=false;if(clear)drop();
+   String msg=e instanceof Source.Problem?e.getMessage():"ADOM couldn’t read GloTV’s reply. Try again in a few minutes. (Step: "+s.step+", "+e.getClass().getSimpleName()+(s.replyCode>0?", HTTP "+s.replyCode:"")+")";
+   run("notice("+JSONObject.quote(msg)+","+JSONObject.quote(s.report)+")");
+   if(!s.report.isEmpty()&&hasWindowFocus()&&!isFinishing()){
+    String text=s.reason.isEmpty()?"No explanation was supplied in a text field.":s.reason;
+    AlertDialog d=new AlertDialog.Builder(Shortcut.this).setTitle("ADOM TV · Portal reply").setMessage(text+"\n\n"+s.report).setPositiveButton("Close",null).create();
+    d.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);d.show();
+   }
+  });
+ }
+ private void connect(Source s){
+  if(working||source!=null)return;
+  source=s;working=true;run("busy('Loading your listings…')");
+  pool.execute(()->{
+   try{
+    if(ratings==null)ratings=openRatings();s.ratings=ratings;
+    s.load();
+    runOnUiThread(()->{if(source==s)run("beginCatalog()");});
+    for(int i=0;i<s.catalog.length();i+=400){
+     if(s.cancelled)return;
+     org.json.JSONArray batch=new org.json.JSONArray();
+     java.util.List<String> images=new java.util.ArrayList<>();
+     for(int j=i;j<Math.min(i+400,s.catalog.length());j++){
+      JSONObject item=s.catalog.getJSONObject(j);if(item.has("poster"))images.add(item.getString("poster"));batch.put(item);
+     }
+     String piece=batch.toString();
+     runOnUiThread(()->{if(source==s){pictures.addAll(images);run("appendCatalog("+piece+")");}});
+    }
+    runOnUiThread(()->{if(source==s){working=false;run("showCatalog("+s.vodCategories+")");}});
+   }catch(Exception e){problem(s,e,true);}
+  });
+ }
+ private void startStream(int index,String title,String sub){
+  Source s=source;if(working||s==null||index<0||index>=s.paths.size()||!hasWindowFocus())return;
+  working=true;run("busy('Opening stream…')");
+  pool.execute(()->{
+   try{String path=s.stream(index);launch(s,new String[]{path,title,sub,"live"});}catch(Exception e){problem(s,e,false);}
+  });
+ }
+ private void launch(Source s,String[] what){runOnUiThread(()->{
+  if(source!=s)return;working=false;run("busy('')");
+  if(!hasWindowFocus()||isFinishing())return;
+  stream=what;startActivity(new Intent(this,Player.class));
+ });}
+ private void startTitle(String cmd,String series,String title,String sub){
+  Source s=source;if(working||s==null||!hasWindowFocus())return;
+  working=true;run("busy('Opening…')");
+  pool.execute(()->{try{launch(s,new String[]{s.libraryStream(cmd,series),title,sub,"vod"});}catch(Exception e){problem(s,e,false);}});
+ }
+ private void guide(int id,int index){
+  Source s=source;if(s==null)return;
+  pool.execute(()->{
+   String data="[]";try{data=s.guide(index).toString();}catch(Exception e){}
+   String js="epgReply("+id+","+data+")";runOnUiThread(()->{if(source==s)run(js);});
+  });
+ }
+ private void library(int id,String ask){
+  Source s=source;if(s==null)return;
+  pool.execute(()->{
+   String data="null",err="";
+   try{
+    JSONObject r=s.library(new JSONObject(ask));org.json.JSONArray a=r.getJSONArray("items");
+    for(int i=0;i<a.length();i++){String p=a.getJSONObject(i).optString("p");if(!p.isEmpty())pictures.add(p);}
+    data=r.toString();
+   }catch(Exception e){err=e instanceof Source.Problem?e.getMessage():"Couldn’t load this. Check the network connection.";}
+   String js="vodReply("+id+","+data+","+JSONObject.quote(err)+")";
+   runOnUiThread(()->{if(source==s)run(js);});
+  });
+ }
+
+ private void transfer(){
+  if(working||source!=null||!hasWindowFocus())return;
+  EditText input=new EditText(this);input.setSingleLine(true);input.setHint("One-time transfer code");input.setSaveEnabled(false);
+  input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);input.setShowSoftInputOnFocus(false);
+  AlertDialog d=new AlertDialog.Builder(this).setTitle("Transfer from Mac").setView(input).setMessage("Import a local copy of New without connecting to your provider.")
+   .setNegativeButton("Cancel",null).setPositiveButton("Import",null).create();
+  d.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);d.show();
+  View.OnClickListener action=v->{
+   String code=input.getText().toString();if(!code.matches("[a-f0-9]{32}"))return;
+   input.getText().clear();d.dismiss();working=true;run("busy('Saving your profile…')");
+   pool.execute(()->{
+    try{
+     Source local=new Source("http://127.0.0.1:18642/"+code,"",false);
+     String data=local.read(local.address);Vault.decode(data);Vault.put(this,data);Vault.read(this);
+     runOnUiThread(()->{working=false;run("busy('');landing()");});
+    }catch(Exception e){runOnUiThread(()->{working=false;run("notice('Transfer did not complete. Check the Mac connection.')");});}
+   });
+  };
+  d.getButton(-1).setOnClickListener(action);
+  input.setOnEditorActionListener((v,id,k)->{if(k==null||k.getAction()==0)action.onClick(v);return true;});
+  input.requestFocus();
+ }
+ private void checkRoute(){
+  if(working||source!=null||!hasWindowFocus()||!Vault.prefs(this).contains("enc"))return;
+  working=true;run("busy('Checking the portal address without signing in…')");
+  pool.execute(()->{
+   String message;
+   try{
+    Source s=Vault.read(this);java.net.URL root=s.root;
+    if(root==null)throw new java.io.IOException();
+    java.net.HttpURLConnection c=(java.net.HttpURLConnection)root.openConnection();
+    c.setInstanceFollowRedirects(false);c.setUseCaches(false);c.setConnectTimeout(7000);c.setReadTimeout(7000);
+    c.setRequestProperty("User-Agent","ADOM TV/2.0");
+    try{
+     int code=c.getResponseCode();
+     String next=c.getHeaderField("Location");
+     if(code>=300&&code<400&&next!=null){
+      java.net.URL dest=new java.net.URL(root,next);
+      String path=dest.getPath().toLowerCase(java.util.Locale.ROOT);
+      String type=path.endsWith("/c/")||path.endsWith("/c")?"MAG web portal":path.endsWith("/portal.php")||path.endsWith("/server/load.php")?"Portal service":"Unconfirmed";
+      message="Saved host   "+root.getHost()+"\nRedirect host   "+dest.getHost()+"\nDestination   "+dest.getProtocol().toUpperCase(java.util.Locale.ROOT)+"   ·   "+type+"\n\nNo device identity sent. The redirect was not followed.";
+     }else message="Saved host   "+root.getHost()+"\nNo redirect returned for the portal homepage. No sign-in attempted.";
+    }finally{c.disconnect();}
+   }catch(Exception ex){message="Couldn’t check the saved address. No sign-in attempted.";}
+   final String result=message;
+   runOnUiThread(()->{
+    working=false;run("busy('')");if(!hasWindowFocus()||isFinishing())return;
+    AlertDialog d=new AlertDialog.Builder(Shortcut.this).setTitle("Portal address check").setMessage(result).setPositiveButton("Close",null).create();
+    d.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);d.show();
+   });
+  });
+ }
+ public final class Remote{
+  @JavascriptInterface public void checkAddress(){runOnUiThread(()->checkRoute());}
+
+  @JavascriptInterface public boolean saved(){return Vault.prefs(Shortcut.this).contains("enc");}
+  @JavascriptInterface public void pair(){runOnUiThread(()->transfer());}
+  @JavascriptInterface public void openSaved(){runOnUiThread(()->{
+   if(working||source!=null||!hasWindowFocus())return;
+   try{tmdbKey=Vault.extra(Shortcut.this,"tmdb");connect(Vault.read(Shortcut.this));}catch(Exception e){run("notice('Transfer this profile again.')");}
+  });}
+  @JavascriptInterface public void forget(){runOnUiThread(()->new AlertDialog.Builder(Shortcut.this).setTitle("Remove New from ADOM TV?").setMessage("This erases only the local copy inside ADOM TV.")
+   .setNegativeButton("Cancel",null).setPositiveButton("Remove",(d,i)->{Vault.prefs(Shortcut.this).edit().clear().apply();run("landing()");}).show());}
+
+  @JavascriptInterface public void setup(boolean portal){runOnUiThread(()->openForm(portal));}
+  @JavascriptInterface public void play(int index,String title,String sub){runOnUiThread(()->startStream(index,title,sub));}
+  @JavascriptInterface public void rate(int id,String title,String year,boolean series){runOnUiThread(()->score(id,title,year,series));}
+  @JavascriptInterface public void allow(String url){if(url.matches("https?://[^@\\s]{4,900}"))pictures.add(url);}
+  @JavascriptInterface public void epg(int id,int index){guide(id,index);}
+  @JavascriptInterface public void vod(int id,String ask){library(id,ask);}
+  @JavascriptInterface public void playVod(String cmd,String series,String title,String sub){runOnUiThread(()->startTitle(cmd,series,title,sub));}
+  @JavascriptInterface public void disconnect(){runOnUiThread(()->drop());}
+  @JavascriptInterface public void leave(){runOnUiThread(()->finish());}
+ }
+ @Override public boolean dispatchKeyEvent(KeyEvent e){
+  if(!ready)return super.dispatchKeyEvent(e);
+  String key="";
+  switch(e.getKeyCode()){
+   case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER: key="OK";break;
+   case KeyEvent.KEYCODE_DPAD_UP:key="ArrowUp";break;
+   case KeyEvent.KEYCODE_DPAD_DOWN:key="ArrowDown";break;
+   case KeyEvent.KEYCODE_DPAD_LEFT:key="ArrowLeft";break;
+   case KeyEvent.KEYCODE_DPAD_RIGHT:key="ArrowRight";break;
+   case KeyEvent.KEYCODE_BACK:key="Back";break;
+   case KeyEvent.KEYCODE_MENU:key="Menu";break;
+   default:return super.dispatchKeyEvent(e);
+  }
+  if(e.getAction()==KeyEvent.ACTION_DOWN && (e.getRepeatCount()==0||key.startsWith("Arrow")&&e.getRepeatCount()%3==0))run("window.tvKey && tvKey('"+key+"')");
+  return true;
+ }
+ @Override public void onBackPressed(){if(ready)run("tvKey('Back')");else super.onBackPressed();}
+ @Override public void onResume(){super.onResume();fullscreen();if(view!=null)view.onResume();int[] w=seen;seen=null;if(w!=null)run("watched("+w[0]+","+w[1]+")");else run("resumed()");}
+ @Override public void onPause(){if(view!=null)view.onPause();super.onPause();}
+ @Override public void onDestroy(){ready=false;drop();pool.shutdownNow();side.shutdownNow();if(view!=null){view.removeJavascriptInterface("TVRemote");view.destroy();}super.onDestroy();}
+}

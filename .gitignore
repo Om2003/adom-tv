@@ -1,0 +1,17 @@
+# allow-list: nothing is published unless it is named here
+/*
+!/.gitignore
+!/README.md
+!/AndroidManifest.xml
+!/build.sh
+!/generate.py
+!/src/
+!/ui/
+!/res/
+!/tools/
+!/tests/
+__pycache__/
+*.bin
+*.apk
+*.p12
+.DS_Store

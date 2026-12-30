@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=1280,maximum-scale=1,user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https: http:; base-uri 'none'; form-action 'none'">
+<title>ADOM TV</title>
+<style>
+:root{--bg:#0b0c0f;--ink:#f5f3ee;--dim:#a9acb6;--panel:#1a1c22;--gold:#ffc94d;--pad:52px}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1280px;height:720px;overflow:hidden;background:var(--bg);color:var(--ink);font-family:'Amazon Ember','amazon-ember',Roboto,Helvetica,sans-serif;font-size:18px;line-height:1.35}
+button{font:inherit;color:inherit;background:none;border:0;text-align:left;outline:0}
+[hidden]{display:none!important}
+.one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* top bar */
+#nav{position:absolute;z-index:3;top:0;left:0;right:0;height:76px;padding:0 var(--pad);display:flex;align-items:center;gap:6px}
+#logo{font-weight:800;font-size:25px;color:var(--gold);letter-spacing:.5px;margin-right:20px;display:flex;align-items:center;gap:1px}
+#nav button{height:40px;padding:0 15px;border-radius:20px;font-weight:600;color:var(--dim)}
+#nav button.on{color:var(--ink);background:#ffffff1a}
+#nav button:focus{background:var(--ink);color:#111}
+#nav .gap{flex:1}
+#page{position:absolute;inset:0}
+/* billboard */
+#art{position:absolute;top:0;right:0;width:620px;height:470px;opacity:0;transition:opacity .25s}
+#art.in{opacity:1}
+#art img{position:absolute;right:0;top:0;width:100%;height:100%;object-fit:cover;object-position:50% 18%}
+#art:after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,var(--bg) 0,#0b0c0f99 38%,#0b0c0f22 70%),linear-gradient(0deg,var(--bg) 3%,transparent 48%),linear-gradient(180deg,#0b0c0fcc,transparent 24%)}
+#bill{position:absolute;top:98px;left:var(--pad);width:660px;height:226px;display:flex;flex-direction:column;justify-content:flex-end}
+#bill h1{font-size:43px;line-height:1.08;font-weight:800;letter-spacing:-.6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.meta{margin-top:10px;color:var(--gold);font-weight:600}
+.meta i{font-style:normal;color:var(--dim);font-weight:500}
+#bill p{margin-top:8px;color:#d3d4d9;height:74px;font-size:18px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+/* rows */
+.scroller{position:absolute;overflow:hidden}
+#rows{top:336px;left:0;right:0;bottom:0}
+.row{padding-bottom:14px}
+.row h2{font-size:20px;font-weight:700;padding:6px var(--pad) 0}
+.track{position:relative;display:flex;gap:15px;overflow:hidden;padding:11px var(--pad) 13px}
+.card{flex:none;position:relative;border-radius:9px;overflow:hidden;background:var(--panel)}
+.card:focus{box-shadow:0 0 0 3px var(--bg),0 0 0 7px var(--ink)}
+.poster{width:148px;height:222px}
+.poster img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.poster .name{position:absolute;inset:0;padding:14px 12px;font-weight:700;font-size:18px;display:flex;align-items:flex-end;overflow-wrap:anywhere;color:#d9dae0}
+.poster .tick,.chan .tick{position:absolute;right:8px;top:8px;width:12px;height:12px;border-radius:6px;background:var(--gold)}
+.chan{width:226px;height:127px;padding:13px 15px;background:var(--c,#23314f);display:flex;flex-direction:column;justify-content:space-between}
+.chan b{font-family:'Amazon Ember Condensed','sans-serif-condensed','Roboto Condensed','Arial Narrow',sans-serif;font-size:25px;line-height:1.06;font-weight:700;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.chan span{font-size:15px;color:#ffffffc4}
+.wait{color:var(--dim);display:flex;align-items:center;justify-content:center;font-size:16px;text-align:center;padding:10px}
+/* browse: categories left, titles right */
+#cats{top:88px;left:0;width:338px;bottom:0;padding:4px 0 40px}
+#cats button{display:block;width:286px;margin:0 0 3px 36px;height:42px;padding:0 16px;border-radius:21px;color:var(--dim);font-weight:600}
+#cats button.on{color:var(--ink);background:#ffffff1a}
+#cats button:focus{background:var(--ink);color:#111}
+#grid{top:88px;left:338px;right:0;bottom:0;padding:0 0 60px}
+#grid h1{font-size:30px;font-weight:800;padding:0 16px;letter-spacing:-.3px}
+#grid .count{padding:2px 16px 4px;color:var(--dim)}
+.line{display:flex;gap:16px;padding:9px 16px}
+#grid .chan{width:211px;height:119px}#grid .poster{width:165px;height:247px}
+.note{padding:26px 16px;color:var(--dim);max-width:640px;font-size:20px}
+#cats .head{padding:15px 0 5px 52px;font-size:15px;font-weight:700;color:var(--gold)}
+#cats .head:first-child{padding-top:2px}
+.live{position:absolute;right:10px;bottom:11px;font-style:normal;font-size:13px;font-weight:800;background:var(--gold);color:#17140a;border-radius:5px;padding:1px 7px}
+.chan.off{opacity:.55}.chan .live~span,.chan.on-air span{max-width:140px}
+.topic{width:226px;height:127px;padding:15px;display:flex;flex-direction:column;justify-content:flex-end;background:var(--c,#23252d)}
+.topic b{font-size:23px;line-height:1.1;font-weight:800}.topic span{font-size:15px;color:#ffffffc4;margin-top:3px}
+.poster-row .topic{width:148px;height:222px}
+.star{position:absolute;left:7px;top:7px;font-style:normal;font-size:14px;font-weight:800;line-height:1;padding:5px 7px;border-radius:6px;background:#0b0c0fd9;color:var(--gold)}
+/* guide */
+#info{position:absolute;top:92px;left:354px;right:52px;height:112px}
+#info h1{font-size:28px;font-weight:800;letter-spacing:-.3px}#info .meta{margin-top:3px}
+#info p{margin-top:5px;font-size:17px;color:#d3d4d9;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#ruler{position:absolute;top:214px;left:558px;right:0;height:26px;color:var(--dim);font-size:15px;font-weight:600}
+#ruler span{position:absolute}
+#grid.guide{top:242px;padding-bottom:40px}
+.g{display:flex;width:926px;height:58px;margin:0 0 5px 16px;border-radius:8px;overflow:hidden;background:#131419}
+.g>b{flex:none;width:204px;padding:0 14px;height:58px;line-height:58px;background:var(--c);font-family:'Amazon Ember Condensed','sans-serif-condensed','Roboto Condensed','Arial Narrow',sans-serif;font-size:19px}
+.g>div{position:relative;flex:1}
+.g i{position:absolute;top:0;height:58px;padding:0 12px;line-height:58px;font-style:normal;font-size:17px;color:#c5c7cf;background:#1d1f26;border-left:3px solid var(--bg)}
+.g i.now{background:#2b2e38;color:var(--ink);font-weight:600}
+.g:focus{box-shadow:0 0 0 3px var(--ink)}.g:focus i.now{background:var(--ink);color:#111}
+.g .none{padding:0 14px;line-height:58px;color:#7f828d;font-size:16px}
+/* search */
+#keys{position:absolute;top:96px;left:var(--pad);width:338px}
+#typed{height:52px;font-size:25px;font-weight:700;border-bottom:3px solid var(--gold);margin-bottom:16px;display:flex;align-items:center}
+#typed.empty{color:var(--dim);font-weight:500}
+.kr{display:flex;gap:7px;margin-bottom:7px}
+.kr button{flex:1;height:46px;border-radius:8px;background:var(--panel);text-align:center;font-weight:600;font-size:20px}
+.kr button:focus{background:var(--ink);color:#111}
+#found{top:88px;left:410px;right:0;bottom:0}
+#found .row h2{padding-left:16px}#found .track{padding-left:16px}
+/* title page */
+#detail{position:absolute;inset:0;z-index:5;background:var(--bg)}
+#detail .cover{position:absolute;right:0;top:0;width:480px;height:720px;object-fit:cover}
+#detail .veil{position:absolute;right:0;top:0;width:482px;height:720px;background:linear-gradient(90deg,var(--bg),#0b0c0f00 60%)}
+#body{left:0;top:0;width:830px;bottom:0;padding:58px 0 60px var(--pad)}
+#body h1{font-size:46px;line-height:1.06;font-weight:800;letter-spacing:-.8px;max-width:740px}
+#body p{margin-top:14px;max-width:690px;font-size:19px;color:#dadbe0}
+#body .who{font-size:17px;color:var(--dim);margin-top:10px}
+.acts{display:flex;flex-wrap:wrap;gap:13px;margin:24px 0 8px}
+.btn{height:50px;padding:0 25px;border-radius:25px;background:#ffffff1f;font-weight:700;max-width:420px}
+.btn.main{background:var(--gold);color:#17140a}
+.btn:focus{background:var(--ink);color:#111;box-shadow:0 0 0 3px var(--bg),0 0 0 6px var(--ink)}
+.btn.on{box-shadow:inset 0 0 0 2px var(--gold)}
+.ep{display:flex;gap:18px;align-items:center;width:700px;height:54px;padding:0 18px;border-radius:10px;margin-top:5px;background:var(--panel)}
+.ep b{color:var(--gold);width:36px;flex:none}
+.ep:focus{background:var(--ink);color:#111}.ep:focus b{color:#111}
+/* plain screens */
+#plain{position:absolute;inset:0;padding:0 110px;display:flex;flex-direction:column;justify-content:center}
+#plain h1{font-size:56px;font-weight:800;letter-spacing:-1.2px;line-height:1.05}
+#plain p{margin-top:16px;font-size:22px;color:#c9cbd2;max-width:780px}
+#plain .fine{font-size:15px;color:#7f828d;margin-top:26px}
+#pulse{width:260px;height:4px;border-radius:2px;background:#ffffff22;margin-top:34px;overflow:hidden}
+#pulse:after{content:'';display:block;width:90px;height:4px;background:var(--gold);animation:run 1.3s linear infinite}
+@keyframes run{from{transform:translateX(-90px)}to{transform:translateX(260px)}}
+#toast{position:absolute;z-index:9;left:50%;bottom:38px;transform:translateX(-50%);max-width:900px;padding:14px 26px;border-radius:26px;background:var(--ink);color:#111;font-weight:600;font-size:19px}
+</style></head><body>
+<div id="page"></div>
+<div id="nav" data-zone data-down="main" hidden></div>
+<div id="detail" hidden></div>
+<div id="toast" hidden></div>
+<script>
+'use strict';
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const pageEl=$('#page'),nav=$('#nav'),detail=$('#detail'),toastEl=$('#toast');
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+function add(p,...c){for(const x of c)if(x)p.append(x);return p}
+let connected=false,busyNow=false,all=[],groups=new Map(),cats=[],page='Home',view=0,toastTimer,saved=[],lastFocus=null,lastKey=0;
+try{saved=JSON.parse(localStorage.getItem('adom-list-3')||'[]')}catch(e){}
+
+/* ---------- names ---------- */
+const KEEP=new Set(['USA','UK','4K','UHD','HD','3D','TV','PPV','DAZN','ESPN+','TSN+','SN+','SKY+','OTT+','CAM','FHD']);
+function nice(s){return s.split('|').map(p=>p.trim().split(/\s+/).map(w=>KEEP.has(w.toUpperCase())?w.toUpperCase():/^[A-Z0-9'’&().+-]+$/.test(w)?w.charAt(0)+w.slice(1).toLowerCase():w).join(' ')).filter(Boolean).join(' · ')}
+const ORDER=[/^HINDI(?! DUB)/i,/^ENGLISH/i,/^GUJARATI/i,/^HINDI DUB/i,/^(KIDS|ANIME)/i,/^NEWS/i,/^SPORT/i,/^PUNJABI/i,/^URDU/i,/^DOCU/i,/^HINDU/i];
+const rank=t=>{const i=ORDER.findIndex(r=>r.test(t));return i<0?99:i};
+const FIRST=[/^[^|]+$/,/LATEST|NEWS|WEB SERIES|CRICKET/i,/TV SHOWS|USA$|COLLECTION|MOVIES$/i,/4K|FOOTBALL|BASKETBALL/i,/CAM$|3D|RELIGIOUS/i],within=t=>{const i=FIRST.findIndex(r=>r.test(t.trim()));return i<0?3.5:i};
+const sorted=a=>a.map((x,i)=>[x,i]).sort((a,b)=>rank(a[0].title)-rank(b[0].title)||within(a[0].title)-within(b[0].title)||a[1]-b[1]).map(x=>x[0]);
+const HEAD={'HINDI DUB':'Hindi','HINDU':'Hindi','TAMIL DUB':'Tamil','TELUGU DUB':'Telugu','KIDS':'Kids','ANIME':'Kids','DOCUMENTARIES':'Documentaries'};
+function place(raw){ // "HINDI MOVIES | LATEST" -> heading Hindi, item Latest
+ const p=raw.split('|').map(x=>x.trim()).filter(Boolean),a=p[0].replace(/\s+MOVIES$/i,''),dub=/ DUB$/i.test(a);
+ if(/^NEWS$/i.test(a))return {head:'English',t:'News'};
+ let t=nice(p.slice(1).join(' | ')).replace(/^Eng /,'English ').replace(/\bEng\b/,'English').replace(/^South /,'South Indian ').replace(/\bDoc\b/,'Documentary').replace(/^CAM$/,'Cinema recordings').replace(/^Collection$/,'Full collection').replace(/^24[\/-]7/,'24/7');
+ if(dub)t='Dubbed: '+t;if(/^ANIME/i.test(a))t='Anime '+t.toLowerCase();
+ return {head:HEAD[a.toUpperCase()]||nice(a),t};
+}
+function tidy(secs,main){ // languages with a single category share one heading
+ const by=new Map();for(const s of sorted(secs)){const q=place(s.title);s.name=q.t||main;(by.get(q.head)||by.set(q.head,[]).get(q.head)).push(s)}
+ const out=[],rest=[];for(const [h,a] of by)if(a.length>1)a.forEach((s,i)=>{if(!i)s.head=h;s.full=s.name===main?h:h+' · '+s.name;out.push(s)});else{a[0].name=a[0].full=a[0].name===main?h:h+' · '+a[0].name;rest.push(a[0])}
+ if(rest.length&&out.length)rest[0].head='More';return out.concat(rest);
+}
+const isSeries=t=>/SERIES|TV SHOWS|DRAMAS/i.test(t)&&!/DUBBED/i.test(t);
+function tint(s){let h=0;for(const c of (/^SPORT/i.test(s)?s:s.split('|')[0]).trim())h=(h*33+c.charCodeAt(0))>>>0;return 'hsl('+[214,266,338,14,168,194,300,128][h%8]+' 38% '+(23+h%3*3)+'%)'}
+
+/* ---------- portal requests ---------- */
+let seq=0;const pending=new Map(),cache=new Map();
+function vod(ask){
+ const key=JSON.stringify(ask);if(cache.has(key))return cache.get(key);
+ const p=new Promise((ok,no)=>{const id=++seq;pending.set(id,[ok,no]);TVRemote.vod(id,key)});
+ cache.set(key,p);p.catch(()=>cache.delete(key));if(cache.size>240)cache.delete(cache.keys().next().value);return p;
+}
+function vodReply(id,data,err){const p=pending.get(id);if(!p)return;pending.delete(id);if(err)p[1](err);else{data.items.forEach(x=>{if(x.kind==='title')x.k='vod'});keep(data.items);p[0](data)}}
+
+/* ---------- programme guide: small requests, only for channels on screen ---------- */
+const epg=new Map(),epgWait=new Map();let epgQ=[],epgBusy=0,epgTimer;
+const fresh=x=>{const h=epg.get(x.i);return h&&h.until>Date.now()?h.list:null};
+const nowOn=l=>{const t=Date.now()/1000;return l.find(p=>p.s<=t&&p.e>t)};
+const clock=s=>new Date(s*1000).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
+function wantEpg(x,box,cb,first){
+ if(!x.e){cb([]);return}const l=fresh(x);if(l){cb(l);return}
+ epgQ=epgQ.filter(q=>q.box!==box);epgQ[first?'push':'unshift']({x,box,cb});clearTimeout(epgTimer);epgTimer=setTimeout(epgRun,first?60:260);
+}
+function epgRun(){
+ while(epgBusy<2&&epgQ.length){
+  const q=epgQ.pop();if(!q.box.isConnected)continue;const r=q.box.getBoundingClientRect();if(r.bottom<0||r.top>760||r.left>1320||r.right<0){q.box.seen=false;continue}
+  const l=fresh(q.x);if(l){q.cb(l);continue}
+  const id=++seq;epgBusy++;epgWait.set(id,q);TVRemote.epg(id,q.x.i);
+ }
+}
+function epgReply(id,list){const q=epgWait.get(id);if(!q)return;epgWait.delete(id);epgBusy--;const n=nowOn(list);epg.set(q.x.i,{list,until:n?Math.min(n.e*1000,Date.now()+36e5):Date.now()+9e5});if(q.box.isConnected)q.cb(list);epgRun()}
+const watcher=new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting&&!e.target.seen){e.target.seen=true;e.target.ask()}});
+function play(x){playing=null;const l=fresh(x),n=l&&nowOn(l);TVRemote.play(x.i,x.t,n?n.t+'  ·  until '+clock(n.e):nice(x.g))}
+
+/* ---------- ratings: IMDb table on the stick first, TMDB only for what it lacks ---------- */
+const rateWait=new Map();
+function real(x){return x.im&&x.im.g&&x.im.g.length?x.im.g:/\||latest|movies|4k/i.test(x.g||'')?[]:(x.g||'').split(',').map(t=>t.trim()).filter(Boolean)}
+const genres=x=>real(x).join(', ');
+const scoreText=x=>x.im&&x.im.r?x.im.src+' '+x.im.r.toFixed(1):'';
+function star(c,x){$('.star',c)?.remove();if(x.im&&x.im.r)c.append(el('i','star','★ '+x.im.r.toFixed(1)))}
+function rate(x,cb){if(x.im||x.asked||!x.y){if(x.im)cb();return}x.asked=true;const id=++seq;rateWait.set(id,[x,cb]);TVRemote.rate(id,x.t,x.y,!!x.series)}
+function rateReply(id,m){const q=rateWait.get(id);if(!q)return;rateWait.delete(id);if(m){q[0].im=m;q[1]()}}
+
+/* ---------- taste: learned from what is watched and saved, kept only on this stick ---------- */
+const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}};
+let hist=load('adom-hist',[]),playing=null,pool=new Map(load('adom-pool',[]).map(x=>[x.id,x])),poolDirty=false;
+const langOf=x=>{const c=cats.find(c=>c.id===x.cat);return c?place(c.title).head:''};
+const people=x=>(x.act||'').split(',').map(t=>t.trim().toLowerCase()).filter(t=>t.length>3).slice(0,6);
+const slim=x=>({k:'vod',kind:'title',id:x.id,t:x.t,p:x.p,y:x.y,g:x.g,d:(x.d||'').slice(0,220),act:(x.act||'').slice(0,110),dir:x.dir,series:x.series,cat:x.cat,cmd:x.cmd,min:x.min,im:x.im});
+function keep(items){for(const x of items)if(x.kind==='title'&&x.p&&x.cat){pool.delete(x.id);pool.set(x.id,slim(x));poolDirty=true}while(pool.size>1800)pool.delete(pool.keys().next().value)}
+function watched(at,len){ // seconds reached and length, reported when the player closes
+ const x=playing;playing=null;if(!x||!len)return;const part=at/len;
+ const w=part>.6?3:at>900?2:at<150?-.7:1,old=hist.find(h=>h.id===x.id);
+ if(old){old.w=Math.min(6,Math.max(-1,old.w+(w>0?w*.5:w*.3)));old.at=Date.now()}else hist.unshift({...slim(x),lang:langOf(x),w,at:Date.now()});
+ hist=hist.sort((a,b)=>b.at-a.at).slice(0,150);store('adom-hist',hist);
+}
+function taste(from){
+ const T={g:{},l:{},p:{},n:0},bump=(o,k,v)=>{if(k)o[k]=(o[k]||0)+v};
+ for(const h of from){const w=h.w*Math.pow(.5,(Date.now()-h.at)/(45*864e5)),g=real(h);if(w>0)T.n+=w;g.forEach(k=>bump(T.g,k,w/Math.sqrt(g.length)));bump(T.l,h.lang||langOf(h),w);people(h).forEach(k=>bump(T.p,k,w))}
+ return T;
+}
+function rank4(T,x){
+ const g=real(x),n=Math.max(1,T.n),r=x.im&&x.im.r?x.im.r:0,sure=x.im?Math.min(1,Math.log10(1+x.im.v)/4):0;
+ return 2.4*g.reduce((s,k)=>s+(T.g[k]||0),0)/Math.sqrt(g.length||1)/n+1.6*(T.l[langOf(x)]||0)/n+1.2*Math.min(1,people(x).reduce((s,k)=>s+(T.p[k]||0),0)/n)+(r?.55*(r-6.3)*sure:-.25)+(+x.y>=new Date().getFullYear()-2?.25:0);
+}
+function choose(T,not,n=30,test){
+ const seen={},names=new Set(),out=[];const a=[...pool.values()].filter(x=>!not.has(x.id)&&(!test||test(x))).map(x=>[rank4(T,x),x]).sort((p,q)=>q[0]-p[0]);
+ for(const [,x] of a){const g=real(x)[0]||'?',nm=x.t.toLowerCase();if(names.has(nm)||(seen[g]||0)>=Math.ceil(n/3))continue;names.add(nm);seen[g]=(seen[g]||0)+1;out.push(x);if(out.length>=n)break}
+ return out;
+}
+function suggestions(){
+ const liked=hist.filter(h=>h.w>0),sv=saved.filter(s=>s.k==='vod').map(s=>({...s,w:2,at:Date.now()-20*864e5})),from=[...hist,...sv.filter(s=>!hist.some(h=>h.id===s.id))];
+ const not=new Set(from.map(h=>h.id)),out=[],row=(title,items)=>{if(items.length>=6){items.forEach(x=>TVRemote.allow(x.p));out.push({title,items})}};
+ if(from.filter(h=>h.w>0).length>=2)row('Picked for you',choose(taste(from),not));
+ const last=liked[0];if(last){const lg=new Set(real(last));row('Because you watched '+last.t,choose(taste([{...last,w:1,at:Date.now()}]),not,24,x=>real(x).some(g=>lg.has(g))))}
+ return out;
+}
+function topRated(lang,title){
+ const a=[...pool.values()].filter(x=>langOf(x)===lang&&x.im&&x.im.src==='IMDb'&&x.im.r>=7&&x.im.v>=(lang==='Gujarati'?150:2000)).sort((p,q)=>q.im.r-p.im.r).slice(0,30);
+ a.forEach(x=>TVRemote.allow(x.p));return a.length>=6&&{title,items:a};
+}
+/* While Home sits idle, read a few more library pages so there is more to recommend from. */
+let idleAt=Date.now(),crawl=load('adom-crawl',{}),crawled=0;
+setInterval(async()=>{
+ if(poolDirty&&Date.now()-idleAt>8000){poolDirty=false;store('adom-pool',[...pool.values()])}
+ if(!connected||document.hidden||playing||busyNow||crawled>=45||Date.now()-idleAt<12000||!detail.hidden)return;
+ const T=taste(hist),fav=['Hindi','English','Gujarati'].concat(Object.keys(T.l));
+ const want=cats.filter(c=>fav.includes(place(c.title).head)&&!/CAM|KIDS|RELIGIOUS|SHORT/i.test(c.title)).sort((a,b)=>(crawl[a.id]||0)-(crawl[b.id]||0)||rank(a.title)-rank(b.title))[0];
+ if(!want)return;crawled++;const p=(crawl[want.id]||0)+1;crawl[want.id]=p>40?0:p;store('adom-crawl',crawl);
+ try{await vod({cat:want.id,page:p})}catch(e){crawled=99}
+},2500);
+
+/* ---------- my list ---------- */
+const keyOf=x=>x.k==='ch'?'c|'+x.g+'|'+x.t:'v|'+x.id;
+const inList=x=>saved.some(s=>keyOf(s)===keyOf(x));
+function toggle(x){
+ const k=keyOf(x),had=inList(x);
+ if(had)saved=saved.filter(s=>keyOf(s)!==k);else saved.unshift(x.k==='ch'?{k:'ch',t:x.t,g:x.g}:{...x});
+ localStorage.setItem('adom-list-3',JSON.stringify(saved.slice(0,200)));
+ $$('.card').forEach(c=>{if(c.item&&keyOf(c.item)===k)mark(c)});
+ toast(had?'Removed from My List':'Added to My List');
+}
+function mark(c){if(!c.item)return;$('.tick',c)?.remove();if(inList(c.item))c.append(el('i','tick'))}
+function myList(){saved.forEach(s=>{if(s.k==='ch')s.t=clean(s.t)[0]});const m=new Map(all.map(x=>[keyOf(x),x]));return saved.map(s=>s.k==='ch'?m.get(keyOf(s)):s).filter(Boolean)}
+
+/* ---------- cards ---------- */
+function card(x){
+ if(x.k==='topic'){const c=el('button','card topic');c.dataset.f='';c.item=null;if(x.g)c.style.setProperty('--c',tint(x.g));add(c,el('b','',x.t),el('span','',x.sub));c.onclick=x.go;return c}
+ const c=el('button','card '+(x.k==='ch'?'chan':'poster'));c.dataset.f='';c.item=x;
+ if(x.k==='ch'){
+  c.style.setProperty('--c',tint(x.g));const line=el('span','one',x.st==='off'?'No event right now':x.st==='soon'?'Coming up':nice(x.g));
+  add(c,el('b','',x.t),x.st==='live'&&el('i','live','LIVE'),line);if(x.st==='off')c.classList.add('off');if(x.st==='live')c.classList.add('on-air');
+  if(x.e){c.ask=()=>wantEpg(x,c,l=>{const n=nowOn(l);if(n)line.textContent=n.t});watcher.observe(c)}
+ }else{add(c,el('span','name',x.t));if(x.p){const i=new Image();i.loading='lazy';i.decoding='async';i.alt='';i.onerror=()=>i.remove();i.src=x.p;c.append(i)}star(c,x);if(!x.im){c.ask=()=>rate(x,()=>{star(c,x);if(pool.has(x.id)){pool.get(x.id).im=x.im;poolDirty=true}});watcher.observe(c)}}
+ mark(c);c.onclick=()=>x.k==='ch'?play(x):openTitle(x);return c;
+}
+function holder(text){const c=el('button','card poster wait',text);c.dataset.f='';return c}
+
+/* ---------- screens ---------- */
+const TABS=['Home','Live TV','Guide','News','Sports','Movies','Series','My List','Search'];
+function drawNav(){
+ nav.textContent='';nav.hidden=false;const r=el('div');r.dataset.row='';r.style.cssText='display:flex;gap:6px;align-items:center;width:100%';
+ const lg=el('div');lg.id='logo';lg.innerHTML='<svg viewBox="0 -3 520 124" width="104" height="25"><path fill="#ffc94d" fill-rule="evenodd" d="M0 118 46 0h34l46 118H92l-7-20H41l-7 20zM51 71h24L63 35zM136 0h46c40 0 63 23 63 59s-23 59-63 59h-46zM168 28v62h13c20 0 31-11 31-31s-11-31-31-31zM314-2a61 61 0 1 0 0 122 61 61 0 0 0 0-122zM296 27v64l54-32zM386 0h35l32 52 32-52h35v118h-32V52l-35 54-35-54v66h-32z"/></svg>';r.append(lg);
+ for(const t of [...TABS,'Settings']){if(t==='Settings')r.append(el('span','gap'));const b=el('button',t===page?'on':'',t);b.dataset.f='';b.onclick=()=>open(t);r.append(b)}
+ nav.append(r);
+}
+function open(t,focusMain=true){
+ page=t;sub=null;view++;epgQ=[];pageEl.textContent='';$$('#nav button').forEach(b=>b.classList.toggle('on',b.textContent===t));
+ nav._last=$$('#nav button').find(b=>b.textContent===t);
+ ({'Home':home,'News':news,'Sports':sports,'Search':search,'Settings':settings,'Guide':()=>browse(sections('Guide'),{guide:true}),'My List':()=>browse([{title:'My List',items:myList()}],{single:true})}[t]||(()=>browse(sections(t))))();
+ if(focusMain)enter('main')||focus(nav._last);
+}
+let sub=null; // set while a "See all" list is open over a hub page
+function seeAll(sec,from){const back=from||document.activeElement.closest('.row')?.spec.title,label=$('b',document.activeElement)?.textContent;view++;epgQ=[];pageEl.textContent='';browse([sec],{single:true});sub={back,label};enter('main')||focus(nav._last)}
+function leaveSub(){const b=sub.back,label=sub.label;open(page);const r=$$('.row').find(r=>r.spec.title===b);if(r)focus($$('.topic',r).find(c=>$('b',c).textContent===label)||$('[data-f]',r))}
+const isSport=g=>/^SPORT/i.test(g);
+function sections(t){
+ const lib=f=>cats.filter(c=>f(c.title)).map(c=>({title:c.title,cat:c.id}));
+ if(t==='Live TV'||t==='Guide'){
+  const has=x=>t==='Live TV'||x.e;
+  const a=[...groups].filter(([g])=>!isSport(g)).map(([g,i])=>({title:g,items:i.filter(has)})).filter(s=>s.items.length),b=[...groups].filter(([g])=>isSport(g)).map(([g,i])=>({title:g,items:i.filter(has)})).filter(s=>s.items.length);
+  const out=tidy(a,'Main channels');b.forEach((s,i)=>{if(!i)s.head='Sports';s.name=nice(s.title).replace(/^Sports · /,'').replace(/^Sports$/,'Sports networks');s.full=s.name;out.push(s)});
+  if(t==='Live TV')out.push({title:'Everything',head:'Everything',name:'All channels',full:'All channels',items:all});return out;
+ }
+ return tidy(lib(c=>isSeries(c)===(t==='Series')&&!isSport(c)),t==='Series'?'All shows':'All movies');
+}
+/* pick channels by group and name; live events first, empty event channels last */
+const order={live:0,undefined:1,soon:2,off:3};
+function pickCh(g,n,not){const a=[];for(const [k,i] of groups)if(g.test(k))for(const x of i)if((!n||n.test(x.t))&&!(not&&not.test(x.t)))a.push(x);return a.map((x,i)=>[x,i]).sort((p,q)=>order[p[0].st]-order[q[0].st]||p[1]-q[1]).map(x=>x[0])}
+const chRow=(title,items)=>items.length&&{title,all:items,items:items.slice(0,30)};
+const libRow=(re,title)=>{const c=cats.find(c=>re.test(c.title));return c&&{title,cat:c.id}};
+const WORD=/\b(news|samachar|khabar)\b/i;
+const hindiNews=()=>{const at=all.filter(x=>/\baaj\s*tak\b/i.test(x.t)).sort((p,q)=>/^aaj/i.test(q.t)-/^aaj/i.test(p.t)),seen=new Set(at);return at.concat([...pickCh(/^HINDI \| NEWS/i),...pickCh(/^HINDI$/i,WORD)].filter(x=>!seen.has(x)&&seen.add(x)))};
+const WX=/weather/i,BIZ=/cnbc|bloomberg|\bbnn\b|business|cheddar|et now/i;
+const worldNews=()=>{const top=[/^cnn/i,/^fox news/i,/^msnbc/i,/^bbc/i,/^sky news/i,/jazeera/i,/^newsnation/i,/^cbsn|^abc news|^nbc news/i],r=x=>{const i=top.findIndex(t=>t.test(x.t));return i<0?9:i};return [...pickCh(/^NEWS$/i,null,/weather|sports|cnbc|bloomberg|\bbnn\b|business|cheddar/i),...pickCh(/^ENGLISH \| (USA|UK)$/i,/\bnews\b|c-span/i)].map((x,i)=>[x,i]).sort((a,b)=>r(a[0])-r(b[0])||a[1]-b[1]).map(x=>x[0])};
+function news(){
+ const lang=(g,t)=>chRow(t,pickCh(g,WORD));
+ rowsPage([chRow('Hindi news',hindiNews()),chRow('US and world news',worldNews()),chRow('Business and markets',pickCh(/^NEWS$|^HINDI|^ENGLISH/i,BIZ)),
+  chRow('Local US stations',pickCh(/^ENGLISH \| USA LOCAL/i)),chRow('Canadian news',pickCh(/^ENGLISH \| CANADA/i,WORD)),lang(/^GUJARATI/i,'Gujarati news'),lang(/^PUNJABI/i,'Punjabi news'),lang(/^URDU/i,'Urdu news'),
+  chRow('Weather',pickCh(/^NEWS$|^ENGLISH \| (USA|CANADA|UK)$/i,WX)),lang(/^(TAMIL|TELUGU|MALAYALAM|KANNADA|MARATHI|BENGALI|ODIA|ASSAM|NEPALI)/i,'More Indian languages'),chRow('More from around the world',pickCh(/^(ENGLISH \| (AUS|NEW)|AFRICAN|CARIBBEAN|FILIPINO|FRENCH|SPANISH|PORTUGUESE|POLISH)/i,WORD))]);
+}
+const NOTSOCCER=/^(nfl|ncaa|cfl|xfl|ufl|usfl)\b|red\s*zone|college/i;
+const SPORTS=()=>[
+ ['Cricket',pickCh(/^SPORTS \| CRICKET/i)],['NFL football',pickCh(/^SPORTS \| FOOTBALL/i,/\bnfl\b|red\s*zone/i)],['Basketball',pickCh(/^SPORTS \| BASKETBALL/i)],
+ ['Soccer',[...pickCh(/^SPORTS \| SOCCER/i),...pickCh(/^SPORTS \| FOOTBALL/i,null,NOTSOCCER)]],['Hockey',pickCh(/^SPORTS \| HOCKEY/i)],['Baseball',pickCh(/^SPORTS \| BASEBALL/i)],
+ ['College and other football',pickCh(/^SPORTS \| FOOTBALL/i,/^(ncaa|cfl|xfl|ufl|usfl)\b|college/i)],['Formula 1 and racing',pickCh(/^SPORTS \| RACING/i)],['Tennis',pickCh(/^SPORTS \| TENNIS/i)],['Golf',pickCh(/^SPORTS \| GOLF/i)],
+ ['Fights and wrestling',pickCh(/^SPORTS/i,/\b(ufc|wwe|boxing|bkfc|mma|fight|wrestling|aew|bellator)\b/i)],['Pay-per-view events',pickCh(/^SPORTS \| PPV/i)],['Sports networks',pickCh(/^SPORTS$/i)],
+ ['ESPN+',pickCh(/^SPORTS \| ESPN/i)],['DAZN',pickCh(/^SPORTS \| DAZN/i)],['TSN+ and Sportsnet+',pickCh(/^SPORTS \| TSN/i)],['Sky Sports+',pickCh(/^SPORTS \| SKY/i)],['Flo Sports',pickCh(/^SPORTS \| FLO/i)],['Replays',pickCh(/^SPORTS \| REPLAY/i)]].filter(s=>s[1].length);
+const sportTiles=from=>SPORTS().map(([t,a])=>({k:'topic',t,g:'SPORTS'+t,sub:a.length+' channels',go:()=>seeAll({title:t,items:a},from)}));
+const liveNow=()=>pickCh(/^SPORTS/i).filter(x=>x.st==='live');
+function sports(){rowsPage([chRow('Live right now',liveNow()),{title:'Choose a sport',items:sportTiles('Choose a sport')},...SPORTS().map(([t,a])=>chRow(t,a)),libRow(/^SPORTING EVENTS/i,'Full events on demand')])}
+function rowsPage(list){
+ const art=el('div');art.id='art';const bill=el('div');bill.id='bill';
+ const rows=el('div','scroller');rows.id='rows';rows.dataset.zone='main';rows.dataset.up='nav';
+ add(pageEl,art,bill,rows);for(const s of list)if(s)rows.append(rowOf(s));ahead(rows,0);
+}
+function home(){
+ const mine=myList();
+ mine.forEach(x=>x.p&&TVRemote.allow(x.p));const sug=suggestions();
+ rowsPage([sug[0],mine.length&&{title:'My List',items:mine.slice(0,40)},libRow(/^HINDI MOVIES \| LATEST/i,'New Hindi movies'),sug[1],chRow('Hindi news',hindiNews()),
+  chRow('Live sports right now',liveNow()),{title:'Sports',items:sportTiles('Sports')},libRow(/^ENGLISH MOVIES \| LATEST/i,'New English movies'),topRated('Hindi','Top rated in Hindi'),libRow(/^HINDI \| WEB SERIES$/i,'Hindi web series'),
+  chRow('US and world news',worldNews()),libRow(/^HINDI \| TV SHOWS/i,'Hindi shows'),chRow('Cricket',pickCh(/^SPORTS \| CRICKET/i)),libRow(/^ENGLISH \| TV SHOWS/i,'English shows'),
+  libRow(/^GUJARATI \| MOVIES/i,'Gujarati movies'),topRated('Gujarati','Top rated in Gujarati'),topRated('English','Top rated in English'),libRow(/^GUJARATI \| NATAK/i,'Gujarati natak'),libRow(/^HINDI DUB \| SOUTH MOVIES$/i,'South Indian movies in Hindi'),
+  chRow('Hindi devotional',pickCh(/^HINDI \| RELIGIOUS/i)),chRow('US channels',pickCh(/^ENGLISH \| USA$/i)),libRow(/^KIDS \| MOVIES/i,'Kids movies'),libRow(/^ENGLISH MOVIES \| 4K/i,'English movies in 4K')]);
+}
+function rowOf(s){
+ const r=el('div','row'),t=el('div','track');r.dataset.row='';r.spec=s;add(r,el('h2','',s.title),t);
+ if(s.items){s.items.forEach(x=>t.append(card(x)));if(s.all&&s.all.length>s.items.length)t.append(card({k:'topic',t:'See all',sub:s.all.length.toLocaleString()+' channels',go:()=>seeAll({title:s.title,items:s.all})}));r.full=true}else{t.append(holder('Loading'));r.pageNo=0}
+ return r;
+}
+function ahead(scroller,i){$$('.row',scroller).slice(i,i+3).forEach(r=>{if(!r.full&&!r.pageNo)more(r)})}
+async function more(r){
+ if(r.full||r.loading)return;r.loading=true;const v=view,t=$('.track',r);
+ try{
+  const d=await vod({...(r.spec.ask||{cat:r.spec.cat}),page:r.pageNo+1});if(v!==view||!r.isConnected)return;
+  const h=$('.wait',t),had=h===document.activeElement;r.pageNo++;
+  const cs=d.items.map(card);t.append(...cs);h?.remove();r.classList.add('poster-row');if(r.spec.cat&&r.pageNo>=3&&r.pageNo*d.per<d.total&&!r.full){r.full=true;t.append(card({k:'topic',t:'See all',sub:d.total.toLocaleString()+' titles',go:()=>seeAll({title:r.spec.title,cat:r.spec.cat})}))}
+  if(!cs.length||r.pageNo*d.per>=d.total||r.pageNo>=6)r.full=true;
+  if(!$('.card',t))drop(r,had);else if(had)focus($('.card',t));
+ }catch(e){if(v!==view||!r.isConnected)return;r.full=true;const h=$('.wait',t);if(h){h.textContent='Couldn’t load. Press OK to retry.';h.onclick=()=>{r.full=false;h.textContent='Loading';h.onclick=null;more(r)}}toast(String(e))}
+ finally{r.loading=false}
+}
+function drop(r,had){const n=r.nextElementSibling||r.previousElementSibling;r.remove();if(had){const c=n&&$('[data-f]',n);c?focus(c):focus(nav._last)}}
+
+function browse(secs,{single,guide}={}){
+ const cs=el('div','scroller'),g=el('div','scroller');cs.id='cats';g.id='grid';
+ cs.dataset.zone='';cs.dataset.up='nav';cs.dataset.right='grid';g.dataset.zone='';g.dataset.up='nav';g.dataset.left='cats';
+ if(guide){g.classList.add('guide');g.guide=true;const i=el('div'),r=el('div');i.id='info';r.id='ruler';add(pageEl,i,r);const t0=slot();for(let k=0;k<4;k++){const m=el('span','',clock(t0+k*1800));m.style.left=k*180.5+'px';r.append(m)}}
+ if(single){g.dataset.zone='main';g.style.left='36px';delete g.dataset.left;g.wide=true;pageEl.append(g);fill(g,secs[0]);return}
+ cs.dataset.zone='main';add(pageEl,cs,g);let timer;
+ if(!secs.length){g.append(el('div','note','GloTV didn’t return anything for this section. Open Settings and choose Reconnect to try again.'));return}
+ secs.forEach((s,i)=>{
+  if(s.head)cs.append(el('div','head',s.head));const b=el('button','one',s.name||nice(s.title));b.dataset.f='';b.dataset.row='';
+  const pick=()=>{if(g.spec===s)return;$$('.on',cs).forEach(x=>x.classList.remove('on'));b.classList.add('on');fill(g,s)};
+  b.picked=()=>{clearTimeout(timer);timer=setTimeout(pick,280)};
+  b.onclick=()=>{clearTimeout(timer);pick();enter('grid')};
+  cs.append(b);if(!i)pick();
+ });
+}
+function fill(g,s){
+ g.textContent='';g.scrollTop=0;g._last=null;g.spec=s;g.pageNo=0;g.shown=0;g.full=false;g.items=s.items||[];
+ if(!g.guide)g.append(el('h1','',s.full||nice(s.title)));const n=el('div','count',s.items?s.items.length.toLocaleString()+(s.items.length===1?' item':' items'):'Loading');if(!g.guide)g.append(n);
+ if(s.items&&!s.items.length){n.remove();g.append(el('div','note','Nothing saved yet. Highlight any movie, show or channel and press the Menu button (three lines) to add it here.'));return}
+ grow(g);
+}
+async function grow(g){
+ if(g.busy===g.spec)return;const s=g.spec;
+ if(!s.items){
+  if(g.full)return;g.busy=s;
+  try{
+   const d=await vod({cat:s.cat,page:g.pageNo+1});if(g.spec!==s||!g.isConnected)return;
+   g.pageNo++;g.items=g.items.concat(d.items);if(!d.items.length&&g.pageNo*d.per>=d.total||g.pageNo*d.per>=d.total)g.full=true;
+   $('.count',g).textContent=d.total.toLocaleString()+' titles';
+  }catch(e){if(g.spec===s){g.full=true;$('.count',g).textContent=String(e)}return}
+  finally{if(g.busy===s)g.busy=null}
+ }
+ lay(g);if(!s.items&&g.pageNo===1&&!g.full)grow(g);
+}
+const slot=()=>Math.floor(Date.now()/18e5)*1800;
+function guideRow(x){
+ const b=el('button','g'),box=el('div'),t0=slot(),W=722,span=7200;b.dataset.f='';b.dataset.row='';b.item=x;b.style.setProperty('--c',tint(x.g));add(b,el('b','one',x.t),box);
+ const draw=l=>{box.textContent='';const t=Date.now()/1000;for(const p of l){if(p.e<=t0||p.s>=t0+span)continue;const a=Math.max(0,(p.s-t0)/span*W),z=Math.min(W,(p.e-t0)/span*W),i=el('i','one'+(p.s<=t&&p.e>t?' now':''),z-a>46?p.t:'');i.style.left=a+'px';i.style.width=z-a+'px';box.append(i)}
+  if(!box.firstChild)box.append(el('div','none','No programme details'));if(document.activeElement===b)guideInfo(x)};
+ box.append(el('div','none','Loading'));b.ask=()=>wantEpg(x,b,draw);watcher.observe(b);b.onclick=()=>play(x);return b;
+}
+function guideInfo(x){
+ const i=$('#info');if(!i)return;const l=fresh(x),n=l&&nowOn(l),q=l&&n&&l[l.indexOf(n)+1];i.textContent='';
+ i.append(el('h1','one',n?n.t:x.t));const m=el('div','meta one',n?clock(n.s)+' to '+clock(n.e):'Live');m.append(el('i','','  ·  '+(n?x.t:nice(x.g))+(q?'  ·  Next: '+q.t:'')));i.append(m);if(n&&n.d)i.append(el('p','',n.d));
+}
+function lay(g){
+ if(g.guide){const end=Math.min(g.items.length,g.shown+24);for(;g.shown<end;g.shown++)g.append(guideRow(g.items[g.shown]));return}
+ const kind=g.items[g.shown]?.k,per=(g.items.some(x=>x.k==='ch')?4:5)+(g.wide?1:0);if(!kind)return;
+ const end=g.spec.items?Math.min(g.items.length,g.shown+per*8):g.full?g.items.length:g.items.length-g.items.length%per;
+ for(;g.shown<end;g.shown+=per){const l=el('div','line');l.dataset.row='';g.items.slice(g.shown,Math.min(g.shown+per,g.items.length)).forEach(x=>l.append(card(x)));g.append(l)}
+ g.shown=Math.min(g.shown,g.items.length);
+}
+
+let query='';
+function search(){
+ const k=el('div');k.id='keys';k.dataset.zone='main';k.dataset.up='nav';k.dataset.right='found';
+ const typed=el('div');typed.id='typed';const f=el('div','scroller');f.id='found';f.dataset.zone='';f.dataset.up='nav';f.dataset.left='keys';
+ k.append(typed);let timer;
+ const show=()=>{typed.textContent=query||'Movie, show or channel';typed.classList.toggle('empty',!query)};
+ const press=c=>{query=c==='Clear'?'':c==='Delete'?query.slice(0,-1):c==='Space'?(query&&!query.endsWith(' ')?query+' ':query):query.length<40?query+c:query;show();clearTimeout(timer);timer=setTimeout(()=>find(f),650)};
+ for(const line of ['abcdef','ghijkl','mnopqr','stuvwx','yz0123','456789',['Space','Delete','Clear']]){const r=el('div','kr');r.dataset.row='';for(const c of line){const b=el('button','',c);b.dataset.f='';b.onclick=()=>press(c);r.append(b)}k.append(r)}
+ add(pageEl,k,f);show();find(f);
+}
+function find(f){
+ const q=query.trim().toLowerCase();if(f.q===q)return;f.q=q;f.textContent='';f._last=null;view++;
+ if(q.length<2){f.append(el('div','note','Type at least two letters to find channels, or three to search movies and shows too.'));return}
+ const w=q.split(/\s+/),hit=all.filter(x=>w.every(s=>x.s.includes(s)));
+ hit.sort((a,b)=>b.t.toLowerCase().startsWith(q)-a.t.toLowerCase().startsWith(q));
+ if(hit.length)f.append(rowOf({title:'Channels ('+hit.length.toLocaleString()+')',items:hit.slice(0,60)}));
+ if(q.length>2){const r=rowOf({title:'Movies and shows',ask:{cat:'*',search:q}});f.append(r);more(r)}
+ else if(!hit.length)f.append(el('div','note','No channels match. Add another letter to search movies and shows.'));
+}
+
+/* ---------- title page ---------- */
+async function all_pages(ask){let out=[],p=1,d;do{d=await vod({...ask,page:p});out=out.concat(d.items)}while(d.items.length&&p++*d.per<d.total&&p<=25);return out}
+async function openTitle(x){
+ lastFocus=document.activeElement;detail.textContent='';detail.hidden=false;const mark=detail.mark={};
+ if(x.p){const i=new Image();i.className='cover';i.onerror=()=>i.remove();i.src=x.p;add(detail,i,el('div','veil'))}
+ const b=el('div','scroller');b.id='body';b.dataset.zone='detail';detail.append(b);
+ b.append(el('h1','',x.t));const m=[x.y,scoreText(x),genres(x),x.min&&x.min!=='0'?x.min+' min':''].filter(Boolean).join('  ·  ');if(m)b.append(el('div','meta',m));
+ if(x.d)b.append(el('p','',x.d));if(x.act)b.append(el('div','who','With '+x.act));if(x.dir)b.append(el('div','who','Directed by '+x.dir));
+ const a=el('div','acts');a.dataset.row='';const list=btn(inList(x)?'Remove from My List':'Add to My List',()=>{toggle(x);list.textContent=inList(x)?'Remove from My List':'Add to My List'});
+ const wait=btn('Loading',()=>{});wait.classList.add('main');add(a,wait,list);b.append(a);focus(wait);
+ const ask={cat:x.cat||'*',movie:x.id};
+ try{
+  const kids=await all_pages(ask);if(detail.mark!==mark)return;
+  const files=kids.filter(k=>k.kind==='file'),seasons=kids.filter(k=>k.kind==='season').sort((p,q)=>p.n-q.n),eps=kids.filter(k=>k.kind==='episode');
+  const had=document.activeElement===wait;let first;
+  if(seasons.length){
+   wait.remove();const s=el('div','acts');s.dataset.row='';const box=el('div');add(b,s,box);
+   const pick=async(se,sb)=>{$$('.on',s).forEach(o=>o.classList.remove('on'));sb.classList.add('on');box.textContent='';box.append(el('div','note','Loading episodes'));box.want=se;
+    try{const e=await all_pages({...ask,season:se.id});if(box.want===se)episodes(box,x,ask,se,e)}catch(err){if(box.want===se)box.firstChild.textContent=String(err)}};
+   seasons.forEach((se,i)=>{const sb=btn('Season '+(se.n||i+1),()=>pick(se,sb));s.append(sb);if(!i){first=sb;pick(se,sb)}});
+  }else if(eps.length){wait.remove();const box=el('div');b.append(box);episodes(box,x,ask,null,eps);first=$('.ep',box)}
+  else{
+   const play=(files.length?files:[{cmd:x.cmd}]).map((f,i,l)=>{const p=btn(l.length>1?'Play '+f.t:'Play',()=>{playing=x;TVRemote.playVod(f.cmd,'',x.t,[x.y,genres(x)].filter(Boolean).join('  ·  '))});if(!i)p.classList.add('main');return p});
+   wait.replaceWith(...play);first=play[0];
+  }
+  if(had&&first)focus(first);
+ }catch(e){if(detail.mark===mark){wait.textContent='Try again';wait.onclick=()=>{const f=lastFocus;openTitle(x);lastFocus=f};toast(String(e))}}
+}
+function btn(t,f){const b=el('button','btn one',t);b.dataset.f='';b.onclick=f;return b}
+function episodes(box,x,ask,se,eps){
+ box.textContent='';eps.sort((p,q)=>p.n-q.n);if(!eps.length)box.append(el('div','note','No episodes here yet.'));
+ for(const e of eps){
+  const b=el('button','ep');b.dataset.f='';b.dataset.row='';const name=(e.name||e.t).replace(/^\d{4}-\d\d-\d\d\s*:\s*/,'');add(b,el('b','',e.n||''),el('span','one',name));
+  b.onclick=async()=>{if(b.busy)return;b.busy=true;try{const d=await vod({...ask,season:se?se.id:'0',episode:e.id});const f=d.items.find(i=>i.kind==='file');if(!f)throw 'This episode has no playable file yet.';playing=x;TVRemote.playVod(f.cmd,String(e.n||''),x.t,(se?'Season '+se.n+', ':'')+'Episode '+e.n+'  ·  '+name)}catch(err){toast(String(err))}finally{b.busy=false}};
+  box.append(b);
+ }
+}
+function closeTitle(){detail.hidden=true;detail.mark=null;detail.textContent='';if(lastFocus?.isConnected)focus(lastFocus);else enter('main')}
+
+/* ---------- plain screens and app messages ---------- */
+function plain(h,p,buttons,pulse){
+ pageEl.textContent='';const b=el('div');b.id='plain';b.dataset.zone='main';if(connected)b.dataset.up='nav';
+ add(b,el('h1','',h),el('p','',p));if(pulse){const q=el('div');q.id='pulse';b.append(q)}
+ const a=el('div','acts');a.dataset.row='';buttons.forEach(([t,f],i)=>{const x=btn(t,f);if(!i)x.classList.add('main');a.append(x)});b.append(a);pageEl.append(b);if(buttons.length)enter('main');
+}
+function connect(){connected=false;nav.hidden=true;detail.hidden=true;cache.clear();pending.clear();epg.clear();epgWait.clear();epgQ=[];epgBusy=0;TVRemote.disconnect();busyNow=true;plain('Opening GloTV','Getting your channels, movies and shows. This can take up to a minute.',[],true);setTimeout(()=>TVRemote.openSaved(),150)}
+const forget=['Remove saved account',()=>TVRemote.forget()],leave=['Exit ADOM TV',()=>TVRemote.leave()];
+function settings(){plain('Settings',all.length.toLocaleString()+' channels and '+cats.length+' movie and series categories loaded. Close ADOM TV before you open StbEmu, because both use the same GloTV account.',[['Reconnect',connect],['Reset recommendations',()=>{hist=[];store('adom-hist',hist);toast('Recommendations start fresh from now')}],['Transfer from Mac',()=>{TVRemote.disconnect();setTimeout(()=>TVRemote.pair(),200)}],leave,forget]);
+ $('#plain').append(el('p','fine','Ratings: information courtesy of IMDb (imdb.com), used with permission. This product uses the TMDB API but is not endorsed or certified by TMDB. Viewing history stays on this Fire Stick.'))}
+function landing(){
+ connected=false;busyNow=false;nav.hidden=true;detail.hidden=true;
+ if(TVRemote.saved())plain('Welcome back','Your GloTV account is saved on this Fire Stick.',[['Connect',connect],leave,forget]);
+ else plain('Set up ADOM TV','Bring your GloTV account over from your Mac, or enter the details by hand.',[['Transfer from Mac',()=>TVRemote.pair()],['Enter portal',()=>TVRemote.setup(true)],['Use a playlist',()=>TVRemote.setup(false)],leave]);
+}
+function tvStart(){if(TVRemote.saved())connect();else landing()}
+function toast(m,stay){clearTimeout(toastTimer);toastEl.textContent=m;toastEl.hidden=!m;if(m&&!stay)toastTimer=setTimeout(()=>toastEl.hidden=true,4500)}
+function busy(m){busyNow=!!m;if(connected||!m)toast(m,true)}
+function notice(m){
+ busyNow=false;toast('');if(connected){toast(m);return}
+ if(TVRemote.saved())plain('GloTV didn’t open',m,[['Try again',connect],leave,forget]);else{landing();toast(m)}
+}
+function clean(t){const m=/^(.*?)\s*-\s*(live|no events?|upcoming)\s*$/i.exec(t);return m&&m[1]?[m[1],/^live/i.test(m[2])?'live':/^up/i.test(m[2])?'soon':'off']:[t]}
+function beginCatalog(){all=[];groups=new Map()}
+function appendCatalog(items){for(const t of items){const s=clean(t.title),x={k:'ch',i:+t.id.slice(1),t:s[0],g:t.genre,e:!!t.guide};if(s[1])x.st=s[1];x.s=(t.title+' '+t.genre).toLowerCase();all.push(x);let g=groups.get(x.g);if(!g)groups.set(x.g,g=[]);g.push(x)}}
+let openedAt=0;
+/* Fire TV keeps the app in memory for days, so reload the library when someone returns after 4 hours. */
+function resumed(){if(connected&&!busyNow&&Date.now()-openedAt>144e5)connect()}
+function showCatalog(c){openedAt=Date.now();cats=c||[];connected=true;busyNow=false;toast('');drawNav();open('Home')}
+
+/* ---------- billboard ---------- */
+let billTimer;
+function billboard(x,c){
+ clearTimeout(billTimer);billTimer=setTimeout(()=>{
+  const b=$('#bill'),a=$('#art');if(!b||!c.isConnected)return;b.textContent='';
+  if(!x){a.classList.remove('in');add(b,el('h1','',c.closest('.row').spec.title),el('div','meta',c.firstChild.textContent),el('p','',c.children[1]?.textContent||''));return}
+  b.append(el('h1','',x.t));
+  const m=el('div','meta one',x.k==='ch'?(x.st==='off'?'No event right now':x.st==='soon'?'Coming up':'Live'):[x.y,scoreText(x)].filter(Boolean).join('  ·  ')),rest=x.k==='ch'?nice(x.g):genres(x);if(rest)m.append(el('i','',(m.textContent?'  ·  ':'')+rest));
+  const p=el('p','',x.k==='ch'?'Press OK to watch. Press Menu to add this channel to My List.':x.d||'');b.append(m,p);
+  if(x.k==='ch'&&x.e)wantEpg(x,b,l=>{const n=nowOn(l);if(!n||$('h1',b)?.textContent!==x.t||!m.isConnected)return;const q=l[l.indexOf(n)+1];m.textContent='Now: '+n.t;m.append(el('i','','  ·  until '+clock(n.e)));p.textContent=[n.d,q&&'Next at '+clock(q.s)+': '+q.t].filter(Boolean).join('  ')||p.textContent},true);
+  a.classList.remove('in');if(x.p){const i=new Image();i.onload=()=>{if($('#bill h1')?.textContent===x.t){a.replaceChildren(i);a.classList.add('in')}};i.src=x.p}
+ },160);
+}
+
+/* ---------- remote control ---------- */
+const zoneOf=n=>n==='nav'?nav:n==='main'?$('[data-zone="main"]',pageEl):n==='detail'?$('#body'):document.getElementById(n);
+function enter(n){const z=zoneOf(n);if(!z||z.hidden)return false;const t=z._last?.isConnected?z._last:n==='main'&&$('.on',z)||$('[data-f]',z);if(!t)return false;focus(t);return true}
+function focus(t){
+ t.focus({preventScroll:true});const z=t.closest('[data-zone]');if(z)z._last=t;
+ const now=performance.now(),how=now-lastKey<220?'auto':'smooth';lastKey=now;
+ const tr=t.closest('.track'),row=t.closest('[data-row]'),sc=t.closest('.scroller');
+ if(tr){row._last=t;tr.scrollTo({left:t.offsetLeft-(tr.parentElement.closest('#found')?16:52),behavior:how})}
+ if(sc){
+  let y;if(tr)y=row.offsetTop;
+  else{const top=t.offsetTop,h=t.offsetHeight,H=sc.clientHeight;y=sc.scrollTop;const pad=sc.classList.contains('guide')?70:90;if(top-y<pad)y=top-pad;else if(top+h-y>H-70)y=top+h-H+70;if(sc.id==='grid'&&row===$('[data-row]',sc)||sc.id==='body'&&row===$('[data-row]',sc))y=0}
+  sc.scrollTo({top:Math.max(0,y),behavior:how});
+  if(sc.id==='rows'||sc.id==='found')ahead(sc,$$('.row',sc).indexOf(row));
+  if(sc.id==='grid'){const l=$$('.line,.g',sc);if(l.indexOf(row)>=l.length-4)grow(sc)}
+ }
+ if(tr&&!row.full&&row.pageNo&&$$('.card',tr).indexOf(t)>=tr.children.length-6)more(row);
+ if($('#bill')&&t.closest('#rows'))billboard(t.item,t);if(t.item&&$('#info'))guideInfo(t.item);if(t.picked)t.picked();
+}
+function move(k){
+ const a=document.activeElement,z=a?.closest?.('[data-zone]');if(!z){enter(detail.hidden?'main':'detail')||enter('nav');return}
+ const row=a.closest('[data-row]'),line=$$('[data-f]',row);if(row.matches('[data-f]'))line.push(row);
+ if(k==='ArrowLeft'||k==='ArrowRight'){
+  const n=line[line.indexOf(a)+(k==='ArrowRight'?1:-1)];if(n)focus(n);else{const to=z.dataset[k==='ArrowRight'?'right':'left'];if(to)enter(to)}return;
+ }
+ const rows=$$('[data-row]',z).filter(r=>r.matches('[data-f]')||$('[data-f]',r)),n=rows[rows.indexOf(row)+(k==='ArrowDown'?1:-1)];
+ if(!n){const to=z.dataset[k==='ArrowDown'?'down':'up'];if(to)enter(to);return}
+ if(n.matches('[data-f]')){focus(n);return}
+ if($('.track',n)){focus(n._last?.isConnected?n._last:$('[data-f]',n));return}
+ const x=a.getBoundingClientRect().left;focus($$('[data-f]',n).reduce((p,c)=>Math.abs(c.getBoundingClientRect().left-x)<Math.abs(p.getBoundingClientRect().left-x)?c:p));
+}
+function tvKey(k){
+ idleAt=Date.now();
+ if(k==='Back'){
+  if(busyNow&&!connected){TVRemote.disconnect();landing();return}
+  if(!detail.hidden){closeTitle();return}
+  if(!connected){TVRemote.leave();return}
+  if(sub){leaveSub();return}
+  if(!nav.contains(document.activeElement)){focus(nav._last);return}
+  if(page!=='Home'){open('Home',false);focus(nav._last);return}
+  TVRemote.leave();return;
+ }
+ if(busyNow)return;
+ const a=document.activeElement;
+ if(k==='Menu'){if(a?.item)toggle(a.item);return}
+ if(k==='OK'){if(a&&a!==document.body)a.click();else enter('main');return}
+ move(k);
+}
+</script></body></html>
