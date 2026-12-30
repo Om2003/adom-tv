@@ -110,6 +110,12 @@ button{font:inherit;color:inherit;background:none;border:0;text-align:left;outli
 .ep{display:flex;gap:18px;align-items:center;width:700px;height:54px;padding:0 18px;border-radius:10px;margin-top:5px;background:var(--panel)}
 .ep b{color:var(--gold);width:36px;flex:none}
 .ep:focus{background:var(--ink);color:#111}.ep:focus b{color:#111}
+/* menu choices */
+#sheet{position:absolute;inset:0;z-index:8;background:#000000b0;display:flex;align-items:center;justify-content:center}
+#sheet .box{width:560px;padding:26px 26px 22px;border-radius:18px;background:#1d2027}
+#sheet h2{font-size:calc(22px*var(--z));font-weight:800;padding:0 16px 14px}
+#sheet button{display:block;width:100%;height:58px;padding:0 20px;margin-top:5px;border-radius:11px;font-size:calc(19px*var(--z));font-weight:600;background:#ffffff12}
+#sheet button:focus{background:var(--ink);color:#111}
 /* plain screens */
 #plain{position:absolute;inset:0;padding:0 110px;display:flex;flex-direction:column;justify-content:center}
 #plain h1{font-size:56px;font-weight:800;letter-spacing:-1.2px;line-height:1.05}
@@ -123,6 +129,7 @@ button{font:inherit;color:inherit;background:none;border:0;text-align:left;outli
 <div id="page"></div>
 <div id="nav" data-zone data-down="main" hidden></div>
 <div id="detail" hidden></div>
+<div id="sheet" hidden></div>
 <div id="toast" hidden></div>
 <script>
 'use strict';
@@ -236,10 +243,34 @@ function progress(at,len){
  if(at/len>.95||len-at<45){const n=nextOf(c);e=n?{...e,at:0,len:0,cmd:'',ep:n.ep&&{id:n.ep.id,n:n.ep.n,name:epName(n.ep)},se:n.se&&{id:n.se.id,n:n.se.n}}:null}
  if(had)cont.splice(i,1);if(e)cont.unshift(e);cont=cont.slice(0,20);store('adom-cont',cont);
 }
-function uncontinue(x){
- const r=document.activeElement.closest('.row'),i=$$('.card',r).indexOf(document.activeElement);cont=cont.filter(e=>e.x.id!==x.id);store('adom-cont',cont);freshRows();
- const n=$$('.row').find(q=>q.spec.title==='Continue watching');if(n){const c=$$('.card',n);focus(c[Math.min(i,c.length-1)])}toast('Removed from Continue watching');
+/* ---------- the Menu button: choices for whatever is highlighted ---------- */
+const sheet=$('#sheet');let sheetFrom=null;
+function options(c){
+ const x=c.item,row=c.closest('.row')?.spec.title,list=[],put=(t,f)=>list.push([t,f]);
+ if(x.k==='ch')put('Watch',()=>c.click());else put(x.go?'Continue watching':'Open',()=>c.click());
+ put(inList(x)?'Remove from My List':'Add to My List',()=>{
+  toggle(x);if(inList(x))return;
+  if(page==='My List'&&!sub){open('My List');return}
+  if(row==='My List')dropCard(c);
+ });
+ if(x.go)put('Remove from Continue watching',()=>without(c,()=>{cont=cont.filter(e=>e.x.id!==x.id);store('adom-cont',cont)},'Removed from Continue watching'));
+ if(row==='Recent channels'){
+  put('Remove from Recent channels',()=>without(c,()=>{recent=recent.filter(r=>alias.get('c|'+r.g+'|'+r.t)!==x);store('adom-recent',recent)},'Removed from Recent channels'));
+  put('Clear all recent channels',()=>without(c,()=>{recent=[];store('adom-recent',recent)},'Recent channels cleared'));
+ }
+ return list;
 }
+function openSheet(c){
+ sheetFrom=c;sheet.textContent='';const b=el('div','box');b.dataset.zone='';b.append(el('h2','one',c.item.t));
+ for(const [t,f] of [...options(c),['Cancel',()=>{}]]){const o=el('button','one',t);o.dataset.f='';o.dataset.row='';o.onclick=()=>{closeSheet();f()};b.append(o)}
+ sheet.append(b);sheet.hidden=false;focus($('[data-f]',b));
+}
+function closeSheet(){sheet.hidden=true;sheet.textContent='';const c=sheetFrom;sheetFrom=null;if(c?.isConnected)focus(c);else enter('main')}
+function without(c,change,msg){ // take something out of a row and keep the highlight close by
+ const r=c.closest('.row'),title=r.spec.title,i=$$('.card',r).indexOf(c);change();freshRows();
+ const n=$$('.row').find(q=>q.spec.title===title);if(n){const a=$$('.card',n);focus(a[Math.min(i,a.length-1)])}toast(msg);
+}
+function dropCard(c){const r=c.closest('.row'),n=c.nextElementSibling||c.previousElementSibling;c.remove();if(n)focus(n);else drop(r,true)}
 const contOf=x=>cont.find(e=>e.x.id===x.id);
 const leftText=e=>e.at?Math.max(1,Math.round((e.len-e.at)/60))+' min left':'';
 const contRow=()=>cont.length&&{title:'Continue watching',items:cont.map(e=>(TVRemote.allow(e.x.p||''),{...e.x,go:{part:e.len?e.at/e.len:0,note:[e.ep?epTag(e):e.se?'Season '+e.se.n:'',(e.ep?leftText(e).replace(' left',''):leftText(e))||'Up next'].filter(Boolean).join(' · ')}}))};
@@ -454,7 +485,7 @@ function browse(secs,{single,guide}={}){
 function fill(g,s){
  g.textContent='';g.scrollTop=0;g._last=null;g.spec=s;g.pageNo=0;g.shown=0;g.full=false;g.items=s.items||[];
  if(!g.guide)g.append(el('h1','',s.full||nice(s.title)));const n=el('div','count',s.items?s.items.length.toLocaleString()+(s.items.length===1?' item':' items'):'Loading');if(!g.guide)g.append(n);
- if(s.items&&!s.items.length){n.remove();g.append(el('div','note','Nothing saved yet. Highlight any movie, show or channel and press the Menu button (three lines) to add it here.'));return}
+ if(s.items&&!s.items.length){n.remove();g.append(el('div','note','Nothing saved yet. Highlight any movie, show or channel and press the Menu button (three lines) and choose Add to My List.'));return}
  grow(g);
 }
 async function grow(g){
@@ -552,8 +583,8 @@ function plain(h,p,buttons,pulse){
  add(b,el('h1','',h),el('p','',p));if(pulse){const q=el('div');q.id='pulse';b.append(q)}
  const a=el('div','acts');a.dataset.row='';buttons.forEach(([t,f],i)=>{const x=btn(t,f);if(!i)x.classList.add('main');a.append(x)});b.append(a);pageEl.append(b);if(buttons.length)enter('main');
 }
-function offline(){connected=false;nav.hidden=true;detail.hidden=true}
-function connect(fresh){fresh=fresh===true;connected=false;nav.hidden=true;detail.hidden=true;cache.clear();pending.clear();epg.clear();epgWait.clear();epgQ=[];epgBusy=0;TVRemote.disconnect();busyNow=true;plain('Opening GloTV',fresh?'Downloading the full channel list. This can take up to a minute.':'Getting your channels, movies and shows.',[],true);setTimeout(()=>TVRemote.openSaved(fresh),fresh?150:0)}
+function offline(){sheet.hidden=true;sheetFrom=null;connected=false;nav.hidden=true;detail.hidden=true}
+function connect(fresh){sheet.hidden=true;sheetFrom=null;fresh=fresh===true;connected=false;nav.hidden=true;detail.hidden=true;cache.clear();pending.clear();epg.clear();epgWait.clear();epgQ=[];epgBusy=0;TVRemote.disconnect();busyNow=true;plain('Opening GloTV',fresh?'Downloading the full channel list. This can take up to a minute.':'Getting your channels, movies and shows.',[],true);setTimeout(()=>TVRemote.openSaved(fresh),fresh?150:0)}
 const forget=['Remove saved account',()=>TVRemote.forget()],leave=['Exit ADOM TV',()=>TVRemote.leave()];
 const SIZES={Standard:1,Large:1.2};let size=load('adom-size','Large');
 function setSize(n){size=SIZES[n]?n:'Large';document.documentElement.style.setProperty('--z',SIZES[size]);store('adom-size',size)}
@@ -595,7 +626,7 @@ function billboard(x,c){
   if(!x){a.classList.remove('in');add(b,el('h1','',c.closest('.row').spec.title),el('div','meta',($('b',c)||c).textContent),el('p','',$('b~span',c)?.textContent||''));return}
   b.append(el('h1','',x.t));
   const m=el('div','meta one',x.k==='ch'?(x.st==='off'?'No event right now':x.st==='soon'?'Coming up':'Live'):[x.y,scoreText(x)].filter(Boolean).join('  ·  ')),rest=x.k==='ch'?nice(x.g):genres(x);if(rest)m.append(el('i','',(m.textContent?'  ·  ':'')+rest));
-  const p=el('p','',x.k==='ch'?'Press OK to watch. Press Menu to add this channel to My List.':x.go?'Press OK to continue. Press the Menu button (three lines) to remove it from this row.':x.d||'');b.append(m,p);
+  const p=el('p','',x.k==='ch'?'Press OK to watch. Press the Menu button (three lines) for more choices.':x.go?'Press OK to continue. Press the Menu button (three lines) for more choices.':x.d||'');b.append(m,p);
   if(x.k==='ch'&&x.e)wantEpg(x,b,l=>{const n=nowOn(l);if(!n||$('h1',b)?.textContent!==x.t||!m.isConnected)return;const q=l[l.indexOf(n)+1];m.textContent='Now: '+n.t;m.append(el('i','','  ·  until '+clock(n.e)));p.textContent=[n.d,q&&'Next at '+clock(q.s)+': '+q.t].filter(Boolean).join('  ')||p.textContent},true);
   a.classList.remove('in');if(x.p){const i=new Image();i.onload=()=>{if($('#bill h1')?.textContent===x.t){a.replaceChildren(i);a.classList.add('in')}};i.src=x.p}
  },160);
@@ -633,6 +664,7 @@ function move(k){
 }
 function tvKey(k){
  idleAt=Date.now();
+ if(!sheet.hidden&&(k==='Back'||k==='Menu')){closeSheet();return}
  if(k==='Back'){
   if(busyNow&&!connected){TVRemote.disconnect();landing();return}
   if(!detail.hidden){closeTitle();return}
@@ -644,7 +676,7 @@ function tvKey(k){
  }
  if(busyNow)return;
  const a=document.activeElement;
- if(k==='Menu'){if(a?.item?.go)uncontinue(a.item);else if(a?.item)toggle(a.item);return}
+ if(k==='Menu'){if(a?.item)openSheet(a);return}
  if(k==='OK'){if(a&&a!==document.body)a.click();else enter('main');return}
  move(k);
 }
