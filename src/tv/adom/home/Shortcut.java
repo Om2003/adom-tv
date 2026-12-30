@@ -25,7 +25,7 @@ public final class Shortcut extends Activity {
  private void run(String js){if(ready)view.evaluateJavascript(js,null);}
  private void fullscreen(){getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);}
  @Override public void onCreate(Bundle state){
-  super.onCreate(state);
+  super.onCreate(state);host=this;
   fullscreen();
   view=new WebView(this);
   view.setBackgroundColor(0xff0b0c0f);
@@ -47,6 +47,7 @@ public final class Shortcut extends Activity {
    public boolean shouldOverrideUrlLoading(WebView w,String url){return true;}
    public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest req){
     Uri u=req.getUrl();
+    if("adom.invalid".equals(u.getHost())&&String.valueOf(u.getPath()).matches("/logo/\\d{1,5}\\.webp"))try{return new WebResourceResponse("image/webp",null,getAssets().open("logos"+u.getPath().substring(5)));}catch(Exception e){}
     if(("https".equals(u.getScheme())||"http".equals(u.getScheme())) && "GET".equals(req.getMethod()) && !req.isForMainFrame() && pictures.contains(u.toString()))return null;
     return new WebResourceResponse("text/plain","utf-8",new ByteArrayInputStream(new byte[0]));
    }
@@ -65,8 +66,25 @@ public final class Shortcut extends Activity {
  private boolean working=false;
  private static String[] stream;
  static String[] takeStream(){String[] s=stream;stream=null;return s;}
- private static volatile int[] seen;
- static void watched(int at,int length){seen=new int[]{at,length};}
+ private static Shortcut host;private boolean away=false;
+ /** Lets the player talk to the interface, which keeps working behind it. */
+ static void tell(String js){Shortcut h=host;if(h!=null)h.run(js);}
+ interface Link{void got(String url,String err);}
+ private String address(Source s,JSONObject o)throws Exception{return o.optBoolean("live")?s.stream(o.getInt("i")):s.libraryStream(o.getString("cmd"),o.optString("series"));}
+ void link(JSONObject o,Link back){
+  Source s=source;if(s==null){back.got(null,"ADOM isn’t connected to GloTV. Press Back.");return;}
+  pool.execute(()->{
+   String url=null,err="";try{url=address(s,o);}catch(Exception e){err=e instanceof Source.Problem?e.getMessage():"";}
+   String u=url,m=err;runOnUiThread(()->back.got(u,m));
+  });
+ }
+ private void begin(String ask){
+  Source s=source;if(working||s==null||!hasWindowFocus())return;JSONObject o;
+  try{o=new JSONObject(ask);}catch(Exception e){return;}
+  boolean live=o.optBoolean("live");if(live&&(o.optInt("i",-1)<0||o.optInt("i")>=s.paths.size()))return;
+  working=true;run("busy('Opening…')");
+  pool.execute(()->{try{launch(s,new String[]{address(s,o),o.optString("t"),o.optString("sub"),live?"live":"vod",String.valueOf(o.optInt("from")),o.optBoolean("alts")?"1":"0"});}catch(Exception e){problem(s,e,false);}});
+ }
  private final ExecutorService side=Executors.newSingleThreadExecutor();
  private Ratings ratings;private String tmdbKey="";
  /** Copied out of the APK once per version, then memory-mapped so it costs almost no RAM. */
@@ -154,23 +172,11 @@ public final class Shortcut extends Activity {
    }catch(Exception e){problem(s,e,true);}
   });
  }
- private void startStream(int index,String title,String sub){
-  Source s=source;if(working||s==null||index<0||index>=s.paths.size()||!hasWindowFocus())return;
-  working=true;run("busy('Opening stream…')");
-  pool.execute(()->{
-   try{String path=s.stream(index);launch(s,new String[]{path,title,sub,"live"});}catch(Exception e){problem(s,e,false);}
-  });
- }
  private void launch(Source s,String[] what){runOnUiThread(()->{
   if(source!=s)return;working=false;run("busy('')");
   if(!hasWindowFocus()||isFinishing())return;
-  stream=what;startActivity(new Intent(this,Player.class));
+  stream=what;away=true;startActivity(new Intent(this,Player.class));
  });}
- private void startTitle(String cmd,String series,String title,String sub){
-  Source s=source;if(working||s==null||!hasWindowFocus())return;
-  working=true;run("busy('Opening…')");
-  pool.execute(()->{try{launch(s,new String[]{s.libraryStream(cmd,series),title,sub,"vod"});}catch(Exception e){problem(s,e,false);}});
- }
  private void guide(int id,int index){
   Source s=source;if(s==null)return;
   pool.execute(()->{
@@ -257,12 +263,15 @@ public final class Shortcut extends Activity {
    .setNegativeButton("Cancel",null).setPositiveButton("Remove",(d,i)->{Vault.prefs(Shortcut.this).edit().clear().apply();run("landing()");}).show());}
 
   @JavascriptInterface public void setup(boolean portal){runOnUiThread(()->openForm(portal));}
-  @JavascriptInterface public void play(int index,String title,String sub){runOnUiThread(()->startStream(index,title,sub));}
+  @JavascriptInterface public void start(String ask){runOnUiThread(()->begin(ask));}
+  @JavascriptInterface public void swap(String ask){runOnUiThread(()->{Player p=Player.now;if(p!=null)try{p.swap(Shortcut.this,new JSONObject(ask));}catch(Exception e){p.fail("");}});}
+  @JavascriptInterface public void fail(String msg){runOnUiThread(()->{if(Player.now!=null)Player.now.fail(msg);});}
+  @JavascriptInterface public void upNext(String name){runOnUiThread(()->{if(Player.now!=null)Player.now.next=name;});}
+  @JavascriptInterface public String logos(){try(InputStream in=getAssets().open("logos/index.json");ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[16384];int n;while((n=in.read(b))!=-1)out.write(b,0,n);return out.toString("UTF-8");}catch(Exception e){return "{}";}}
   @JavascriptInterface public void rate(int id,String title,String year,boolean series){runOnUiThread(()->score(id,title,year,series));}
   @JavascriptInterface public void allow(String url){if(url.matches("https?://[^@\\s]{4,900}"))pictures.add(url);}
   @JavascriptInterface public void epg(int id,int index){guide(id,index);}
   @JavascriptInterface public void vod(int id,String ask){library(id,ask);}
-  @JavascriptInterface public void playVod(String cmd,String series,String title,String sub){runOnUiThread(()->startTitle(cmd,series,title,sub));}
   @JavascriptInterface public void disconnect(){runOnUiThread(()->drop());}
   @JavascriptInterface public void leave(){runOnUiThread(()->finish());}
  }
@@ -283,7 +292,7 @@ public final class Shortcut extends Activity {
   return true;
  }
  @Override public void onBackPressed(){if(ready)run("tvKey('Back')");else super.onBackPressed();}
- @Override public void onResume(){super.onResume();fullscreen();if(view!=null)view.onResume();int[] w=seen;seen=null;if(w!=null)run("watched("+w[0]+","+w[1]+")");else run("resumed()");}
+ @Override public void onResume(){super.onResume();fullscreen();if(view!=null)view.onResume();boolean back=away;away=false;run(back?"returned()":"resumed()");}
  @Override public void onPause(){if(view!=null)view.onPause();super.onPause();}
- @Override public void onDestroy(){ready=false;drop();pool.shutdownNow();side.shutdownNow();if(view!=null){view.removeJavascriptInterface("TVRemote");view.destroy();}super.onDestroy();}
+ @Override public void onDestroy(){if(host==this)host=null;ready=false;drop();pool.shutdownNow();side.shutdownNow();if(view!=null){view.removeJavascriptInterface("TVRemote");view.destroy();}super.onDestroy();}
 }
