@@ -40,14 +40,13 @@ button{font:inherit;color:inherit;background:none;border:0;text-align:left;outli
 .pic{position:relative;width:148px;height:222px;border-radius:9px;overflow:hidden;background:var(--panel)}
 .poster:focus{box-shadow:none}.poster:focus .pic{box-shadow:0 0 0 3px var(--bg),0 0 0 7px var(--ink)}
 .cap{margin-top:9px;height:calc(42px*var(--z));font-size:calc(16px*var(--z));line-height:1.28;font-weight:600;color:#d9dae0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-.cap i{font-style:normal;font-weight:500;color:var(--dim)}.poster:focus .cap{color:#fff}
+.cap.go{display:block}.cap.go i{display:block}.cap i{font-style:normal;font-weight:500;color:var(--dim)}.poster:focus .cap{color:#fff}
 .done{position:absolute;left:0;right:0;bottom:0;height:7px;background:#000000a8}.done i{display:block;height:7px;background:var(--gold)}
 .poster img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .poster .name{position:absolute;inset:0;padding:14px 12px;font-weight:700;font-size:calc(18px*var(--z));display:flex;align-items:flex-end;overflow-wrap:anywhere;color:#d9dae0}
 .chan .tick{left:auto}.poster .tick,.chan .tick{position:absolute;right:8px;top:8px;width:12px;height:12px;border-radius:6px;background:var(--gold)}
 .chan{width:226px;height:127px;padding:13px 15px;background:var(--c,#23314f);display:flex;flex-direction:column;justify-content:space-between}
 .chan b{font-family:'Amazon Ember Condensed','sans-serif-condensed','Roboto Condensed','Arial Narrow',sans-serif;font-size:calc(21px*var(--z));line-height:1.08;font-weight:700;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:break-word}
-.chan .ico{position:absolute;right:11px;top:9px;font-size:27px;line-height:1;opacity:.9}.chan .ico~b{padding-right:32px}
 .chan .logo{height:54px;display:flex;align-items:center}.chan .logo img{max-width:150px;max-height:54px}
 .chan.pict b{font-size:calc(17px*var(--z));-webkit-line-clamp:1;margin-top:auto}
 .topic .ico{font-size:25px;line-height:1;margin-bottom:auto}.card.topic{padding:11px 14px}.topic b{font-size:calc(20px*var(--z))!important;line-height:1.05!important}
@@ -237,9 +236,13 @@ function progress(at,len){
  if(at/len>.95||len-at<45){const n=nextOf(c);e=n?{...e,at:0,len:0,cmd:'',ep:n.ep&&{id:n.ep.id,n:n.ep.n,name:epName(n.ep)},se:n.se&&{id:n.se.id,n:n.se.n}}:null}
  if(had)cont.splice(i,1);if(e)cont.unshift(e);cont=cont.slice(0,20);store('adom-cont',cont);
 }
+function uncontinue(x){
+ const r=document.activeElement.closest('.row'),i=$$('.card',r).indexOf(document.activeElement);cont=cont.filter(e=>e.x.id!==x.id);store('adom-cont',cont);freshRows();
+ const n=$$('.row').find(q=>q.spec.title==='Continue watching');if(n){const c=$$('.card',n);focus(c[Math.min(i,c.length-1)])}toast('Removed from Continue watching');
+}
 const contOf=x=>cont.find(e=>e.x.id===x.id);
 const leftText=e=>e.at?Math.max(1,Math.round((e.len-e.at)/60))+' min left':'';
-const contRow=()=>cont.length&&{title:'Continue watching',items:cont.map(e=>(TVRemote.allow(e.x.p||''),{...e.x,go:{part:e.len?e.at/e.len:0,note:[e.ep?epTag(e):e.se?'Season '+e.se.n:'',leftText(e)||'Up next'].filter(Boolean).join(' · ')}}))};
+const contRow=()=>cont.length&&{title:'Continue watching',items:cont.map(e=>(TVRemote.allow(e.x.p||''),{...e.x,go:{part:e.len?e.at/e.len:0,note:[e.ep?epTag(e):e.se?'Season '+e.se.n:'',(e.ep?leftText(e).replace(' left',''):leftText(e))||'Up next'].filter(Boolean).join(' · ')}}))};
 const recentRow=()=>{const m=recent.map(r=>alias.get('c|'+r.g+'|'+r.t)).filter(Boolean);return m.length&&{title:'Recent channels',items:m}};
 function freshRows(){ // redraw only the two rows that change after watching something
  const rows=$('#rows'),a=document.activeElement,old=$$('.row',rows).filter(r=>/^(Continue watching|Recent channels)$/.test(r.spec.title)),inside=old.find(r=>r.contains(a)),title=inside?.spec.title;
@@ -328,9 +331,8 @@ function logoOf(x){
  if(!logos)try{logos=JSON.parse(TVRemote.logos())}catch(e){logos={}}
  const n=logos[x.g.split('|')[0].trim().toUpperCase()+'|'+nameKey(x.t.split('|').pop())];return n===undefined?'':'https://adom.invalid/logo/'+n+'.webp';
 }
-const ICONS=[[/cricket|willow/i,'🏏'],[/\bnfl\b|ncaaf|\bcfl\b|red\s*zone|college/i,'🏈'],[/basketball|\bw?nba\b|ncaab/i,'🏀'],[/hockey|\bnhl\b/i,'🏒'],[/baseball|\bmlb\b/i,'⚾'],[/tennis/i,'🎾'],[/golf|\bpga\b/i,'⛳'],[/racing|formula|\bf1\b|nascar|motogp/i,'🏁'],[/ufc|wwe|boxing|fight|wrestl|\bmma\b/i,'🥊'],[/soccer|football|la\s?liga|ligue|premier league|\bmls\b/i,'⚽'],[/sport|espn|dazn|tsn/i,'🏆'],
- [/\b(news|samachar|khabar)\b/i,'📰'],[/weather/i,'⛅'],[/kids|cartoon|anime|rhymes/i,'🎈'],[/religio|hindu|gurbani|bhakti|church|devotion/i,'🙏'],[/music|songs?|singer|radio/i,'🎵'],[/movie|cinema|actor|actress|film/i,'🎬']];
-const icon=t=>(ICONS.find(i=>i[0].test(t))||[0,'📺'])[1];
+const ICONS=[[/cricket|willow/i,'🏏'],[/\bnfl\b|ncaaf|\bcfl\b|red\s*zone|college/i,'🏈'],[/basketball|\bw?nba\b|ncaab/i,'🏀'],[/hockey|\bnhl\b/i,'🏒'],[/baseball|\bmlb\b/i,'⚾'],[/tennis/i,'🎾'],[/golf|\bpga\b/i,'⛳'],[/racing|formula|\bf1\b|nascar|motogp/i,'🏁'],[/ufc|wwe|boxing|fight|wrestl|\bmma\b/i,'🥊'],[/soccer|football|la\s?liga|ligue|premier league|\bmls\b/i,'⚽'],[/sport|espn|dazn|tsn|event|replay/i,'🏆']];
+const icon=t=>(ICONS.find(i=>i[0].test(t))||[0,''])[1];
 
 /* ---------- cards ---------- */
 function card(x){
@@ -338,12 +340,12 @@ function card(x){
  const c=el('button','card '+(x.k==='ch'?'chan':'poster'));c.dataset.f='';c.item=x;
  if(x.k==='ch'){
   c.style.setProperty('--c',tint(x.g));const line=el('span','one',x.st==='off'?'No event right now':x.st==='soon'?'Coming up':nice(x.g));
-  const pic=logoOf(x);if(pic){c.classList.add('pict');const h=el('div','logo'),i=new Image();i.loading='lazy';i.decoding='async';i.alt='';i.onerror=()=>{h.remove();c.classList.remove('pict')};i.src=pic;h.append(i);c.append(h)}else c.append(el('i','ico',icon(x.g+' '+x.t)));
+  const pic=logoOf(x);if(pic){c.classList.add('pict');const h=el('div','logo'),i=new Image();i.loading='lazy';i.decoding='async';i.alt='';i.onerror=()=>{h.remove();c.classList.remove('pict')};i.src=pic;h.append(i);c.append(h)}
   add(c,el('b','',x.t),x.st==='live'&&el('i','live','LIVE'),line);if(x.st==='off')c.classList.add('off');if(x.st==='live')c.classList.add('on-air');
   if(x.e){c.ask=()=>wantEpg(x,c,l=>{const n=nowOn(l);if(n)line.textContent=n.t});watcher.observe(c)}
  }else{
   const q=c.pic=el('div','pic');q.append(el('span','name',x.t));if(x.p){const i=new Image();i.loading='lazy';i.decoding='async';i.alt='';i.onerror=()=>i.remove();i.src=x.p;q.append(i)}
-  const cap=el('div','cap',x.t);if(x.go){cap.classList.add('go');cap.textContent=x.t+' ';cap.append(el('i','',x.go.note));const d=el('div','done'),f=el('i');f.style.width=x.go.part*100+'%';d.append(f);q.append(d)}else if(x.y)cap.append(el('i','','  '+x.y));
+  const cap=el('div','cap',x.t);if(x.go){cap.classList.add('go');cap.replaceChildren(el('div','one',x.t),el('i','one',x.go.note));const d=el('div','done'),f=el('i');f.style.width=x.go.part*100+'%';d.append(f);q.append(d)}else if(x.y)cap.append(el('i','','  '+x.y));
   add(c,q,cap);star(c,x);if(!x.im){c.ask=()=>rate(x,()=>{star(c,x);if(pool.has(x.id)){pool.get(x.id).im=x.im;poolDirty=true}});watcher.observe(c)}
  }
  mark(c);c.onclick=()=>x.k==='ch'?play(x):openTitle(x);return c;
@@ -593,7 +595,7 @@ function billboard(x,c){
   if(!x){a.classList.remove('in');add(b,el('h1','',c.closest('.row').spec.title),el('div','meta',($('b',c)||c).textContent),el('p','',$('b~span',c)?.textContent||''));return}
   b.append(el('h1','',x.t));
   const m=el('div','meta one',x.k==='ch'?(x.st==='off'?'No event right now':x.st==='soon'?'Coming up':'Live'):[x.y,scoreText(x)].filter(Boolean).join('  ·  ')),rest=x.k==='ch'?nice(x.g):genres(x);if(rest)m.append(el('i','',(m.textContent?'  ·  ':'')+rest));
-  const p=el('p','',x.k==='ch'?'Press OK to watch. Press Menu to add this channel to My List.':x.d||'');b.append(m,p);
+  const p=el('p','',x.k==='ch'?'Press OK to watch. Press Menu to add this channel to My List.':x.go?'Press OK to continue. Press the Menu button (three lines) to remove it from this row.':x.d||'');b.append(m,p);
   if(x.k==='ch'&&x.e)wantEpg(x,b,l=>{const n=nowOn(l);if(!n||$('h1',b)?.textContent!==x.t||!m.isConnected)return;const q=l[l.indexOf(n)+1];m.textContent='Now: '+n.t;m.append(el('i','','  ·  until '+clock(n.e)));p.textContent=[n.d,q&&'Next at '+clock(q.s)+': '+q.t].filter(Boolean).join('  ')||p.textContent},true);
   a.classList.remove('in');if(x.p){const i=new Image();i.onload=()=>{if($('#bill h1')?.textContent===x.t){a.replaceChildren(i);a.classList.add('in')}};i.src=x.p}
  },160);
@@ -642,7 +644,7 @@ function tvKey(k){
  }
  if(busyNow)return;
  const a=document.activeElement;
- if(k==='Menu'){if(a?.item)toggle(a.item);return}
+ if(k==='Menu'){if(a?.item?.go)uncontinue(a.item);else if(a?.item)toggle(a.item);return}
  if(k==='OK'){if(a&&a!==document.body)a.click();else enter('main');return}
  move(k);
 }
