@@ -69,13 +69,21 @@ public final class Shortcut extends Activity {
  private static Shortcut host;private boolean away=false;
  /** Lets the player talk to the interface, which keeps working behind it. */
  static void tell(String js){Shortcut h=host;if(h!=null)h.run(js);}
- interface Link{void got(String url,String err);}
+ interface Link{void got(String url,String err,boolean ended);}
+ /** When someone last pressed a button. Only then may the TV take the GloTV session back from the phone. */
+ static volatile long pressed=-60000;
+ private static boolean chosen(){return android.os.SystemClock.elapsedRealtime()-pressed<20000;}
+ private <T> T ask(Source s,boolean chosen,Source.Ask<T> what)throws Exception{
+  int had=s.returns;
+  try{return s.again(chosen,what);}finally{if(s.returns!=had){android.util.Log.i("ADOM","session had ended, signed in again: "+s.timing);runOnUiThread(()->{if(source==s)run("epg.clear()");});}}
+ }
  private String address(Source s,JSONObject o)throws Exception{return o.optBoolean("live")?s.stream(o.getInt("i")):s.libraryStream(o.getString("cmd"),o.optString("series"));}
  void link(JSONObject o,Link back){
-  Source s=source;if(s==null){back.got(null,"ADOM isn’t connected to GloTV. Press Back.");return;}
+  Source s=source;if(s==null){back.got(null,"ADOM isn’t connected to GloTV. Press Back.",false);return;}
+  boolean chosen=chosen();
   pool.execute(()->{
-   String url=null,err="";try{url=address(s,o);}catch(Exception e){err=e instanceof Source.Problem?e.getMessage():"";}
-   String u=url,m=err;runOnUiThread(()->back.got(u,m));
+   String url=null,err="";boolean ended=false;try{url=ask(s,chosen,()->address(s,o));}catch(Exception e){err=e instanceof Source.Problem?e.getMessage():"";ended=e instanceof Source.Ended;}
+   String u=url,m=err;boolean x=ended;runOnUiThread(()->back.got(u,m,x));
   });
  }
  private void begin(String ask){
@@ -83,7 +91,7 @@ public final class Shortcut extends Activity {
   try{o=new JSONObject(ask);}catch(Exception e){return;}
   boolean live=o.optBoolean("live");if(live&&(o.optInt("i",-1)<0||o.optInt("i")>=s.paths.size()))return;
   working=true;run("busy('Opening…')");
-  pool.execute(()->{try{launch(s,new String[]{address(s,o),o.optString("t"),o.optString("sub"),live?"live":"vod",String.valueOf(o.optInt("from")),o.optBoolean("alts")?"1":"0"});}catch(Exception e){problem(s,e,false);}});
+  pool.execute(()->{try{launch(s,new String[]{ask(s,true,()->address(s,o)),o.optString("t"),o.optString("sub"),live?"live":"vod",String.valueOf(o.optInt("from")),o.optBoolean("alts")?"1":"0"});}catch(Exception e){problem(s,e,false);}});
  }
  private final ExecutorService side=Executors.newSingleThreadExecutor();
  private Ratings ratings;private String tmdbKey="";
@@ -213,11 +221,11 @@ public final class Shortcut extends Activity {
   });
  }
  private void library(int id,String ask){
-  Source s=source;if(s==null)return;
+  Source s=source;if(s==null)return;boolean chosen=chosen();
   pool.execute(()->{
    String data="null",err="";
    try{
-    JSONObject r=s.library(new JSONObject(ask));org.json.JSONArray a=r.getJSONArray("items");
+    JSONObject q=new JSONObject(ask),r=ask(s,chosen,()->s.library(q));org.json.JSONArray a=r.getJSONArray("items");
     for(int i=0;i<a.length();i++){String p=a.getJSONObject(i).optString("p");if(!p.isEmpty())pictures.add(p);}
     data=r.toString();
    }catch(Exception e){err=e instanceof Source.Problem?e.getMessage():"Couldn’t load this. Check the network connection.";}
@@ -305,6 +313,7 @@ public final class Shortcut extends Activity {
   @JavascriptInterface public void leave(){runOnUiThread(()->finish());}
  }
  @Override public boolean dispatchKeyEvent(KeyEvent e){
+  pressed=android.os.SystemClock.elapsedRealtime();
   if(!ready)return super.dispatchKeyEvent(e);
   String key="";
   switch(e.getKeyCode()){

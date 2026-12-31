@@ -7,7 +7,7 @@ import org.json.*;
 
 /** One explicitly selected source per connection. No endpoint probing or automatic retries. */
 final class Source {
- static final class Problem extends IOException {Problem(String s){super(s);}}
+ static class Problem extends IOException {Problem(String s){super(s);}}
  static final int MAX=12000;
  static final Pattern HIDE=Pattern.compile("(?iu)\\b(?:xxx|adults|adult\\s+only|porn[a-z]*|erotic[a-z]*|sex|playboy|hustler|18\\s*plus)\\b|18\\s*\\+|🔞");
  static final Pattern SPORTS=Pattern.compile("(?i)\\b(?:sports?|espn[0-9]*|cricket|nba|nfl|ipl|willow|tsn[0-9]*|basketball|football)\\b");
@@ -267,6 +267,27 @@ final class Source {
    Thread.sleep(1500*(i+1));if(cancelled)throw new InterruptedIOException();
   }
  }
+ /** The session is gone, usually because the phone signed in since. */
+ static final class Ended extends Problem{Ended(boolean stuck){super(stuck?"Your GloTV session ended. Open Settings and choose Update channel list.":"GloTV signed this TV out. The phone may be using it. Choose this again to watch here.");}}
+ interface Ask<T>{T get()throws Exception;}
+ private boolean stuck=false;
+ /** How many times this TV has signed itself back in. */
+ volatile int returns=0;
+ /** Signs in once more when the session has ended, then repeats the request once. Only for something a person just chose:
+  *  background loading must never take the account away from the phone. After a refusal it stops until Update channel list. */
+ <T> T again(boolean chosen,Ask<T> ask)throws Exception{
+  if(stuck)throw new Ended(true);
+  try{return ask.get();}catch(Ended e){
+   if(!chosen||cancelled||!portal||identity==null)throw e;
+   try{signIn();}catch(Problem p){stuck=true;throw p;}
+   returns++;
+   try{return ask.get();}catch(Ended twice){stuck=true;throw new Ended(true);}
+  }
+ }
+ private JSONObject inSession(String type,String action,String extra)throws Exception{
+  String raw=fetch(type,action,extra);JSONObject js=raw.trim().startsWith("{")?new JSONObject(raw).optJSONObject("js"):null;
+  if(js==null)throw new Ended(false);return js;
+ }
  /** Step names and durations only, for the device log. */
  volatile String timing="";
  void signIn()throws Exception{
@@ -302,7 +323,15 @@ final class Source {
    throw new Problem(issue);
   }
  }
+ /** GloTV sometimes sends an empty list for a moment, so ask twice more before giving up. No extra sign-in. */
  void loadLists()throws Exception{
+  for(int i=0;;i++){
+   loadChannels();if(paths.size()>0||i==2)break;
+   Thread.sleep(2000*(i+1));if(cancelled)throw new InterruptedIOException();
+  }
+  for(int i=0;vodCategories.length()==0&&i<3&&!cancelled;i++){if(i>0)Thread.sleep(1500*i);loadVodCategories();}
+ }
+ private void loadChannels()throws Exception{
   JSONArray groups=(JSONArray)request("itv","get_genres","");
   Map<String,String> tags=new HashMap<>();Set<String> hide=new HashSet<>();
   for(int i=0;i<groups.length();i++){
@@ -318,7 +347,6 @@ final class Source {
    add(c.optString("name"),tags.get(key),logo,c.optString("cmd"),"Live TV","");
    if(catalog.length()>before){channelIds.put(before,c.optString("id"));if(!text(c,"xmltv_id",80).isEmpty())catalog.getJSONObject(before).put("guide",true);}
   });
-  loadVodCategories();
  }
  final Map<Integer,String> channelIds=new java.util.concurrent.ConcurrentHashMap<>();
  /** Current and upcoming programmes for one channel. */
@@ -355,10 +383,7 @@ final class Source {
   if(!cat.equals("*")&&!vodAllowed.contains(cat))throw new Problem("That category isn’t available.");
   String extra="&movie_id="+enc(ask.optString("movie","0"))+"&season_id="+enc(ask.optString("season","0"))+"&episode_id="+enc(ask.optString("episode","0"))
    +"&category="+enc(cat)+"&fav=0&sortby=added&hd=0&not_ended=0&p="+Math.max(1,ask.optInt("page",1))+(search.isEmpty()?"":"&search="+enc(search));
-  String raw=fetch("vod","get_ordered_list",extra);
-  if(!raw.trim().startsWith("{"))throw new Problem("Your GloTV session ended. Open Settings and choose Update channel list.");
-  JSONObject js=new JSONObject(raw).optJSONObject("js");
-  if(js==null)throw new Problem("Your GloTV session ended. Open Settings and choose Update channel list.");
+  JSONObject js=inSession("vod","get_ordered_list",extra);
   JSONArray rows=js.optJSONArray("data"),out=new JSONArray();
   for(int i=0;rows!=null&&i<rows.length();i++){
    JSONObject r=rows.getJSONObject(i),o=new JSONObject();
@@ -384,7 +409,7 @@ final class Source {
  Ratings ratings;
  String libraryStream(String cmd,String series)throws Exception{
   if(!cmd.startsWith("/media/"))throw new Problem("This title has no playable file.");
-  JSONObject reply=(JSONObject)request("vod","create_link","&cmd="+enc(cmd)+"&series="+enc(series)+"&forced_storage=&disable_ad=0&download=0&force_ch_link_check=0");
+  JSONObject reply=inSession("vod","create_link","&cmd="+enc(cmd)+"&series="+enc(series)+"&forced_storage=&disable_ad=0&download=0&force_ch_link_check=0");
   return playable(reply);
  }
  String playable(JSONObject reply)throws Exception{
@@ -395,7 +420,7 @@ final class Source {
  String stream(int index)throws Exception{
   String link=paths.get(index);
   if(portal){
-   JSONObject reply=(JSONObject)request("itv","create_link","&cmd="+enc(link)+"&series=&forced_storage=0&disable_ad=0&download=0&force_ch_link_check=0");
+   JSONObject reply=inSession("itv","create_link","&cmd="+enc(link)+"&series=&forced_storage=0&disable_ad=0&download=0&force_ch_link_check=0");
    return playable(reply);
   }
   return safe(link).toString();

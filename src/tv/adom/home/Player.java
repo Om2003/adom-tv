@@ -32,9 +32,9 @@ public final class Player extends Activity {
  void swap(Shortcut host,org.json.JSONObject o){
   final int mine=++token;timer.removeCallbacksAndMessages(null);screen.stopPlayback();ready=false;failed=false;target=-1;cancelled=false;next="";nextBox.setVisibility(View.GONE);
   live=o.optBoolean("live");from=o.optInt("from");alts=o.optBoolean("alts");title.setText(o.optString("t"));sub.setText(o.optString("sub"));info("Opening…");panel.setVisibility(View.VISIBLE);refresh();
-  timer.postDelayed(()->host.link(o,(url,err)->{
+  timer.postDelayed(()->host.link(o,(url,err,ended)->{
    if(mine!=token||leaving)return;
-   if(url!=null)open(url);else if(live&&alts)error();else fail(err);
+   if(url!=null)open(url);else if(live&&alts&&!ended)error();else fail(err);
   }),o.optInt("wait"));
  }
  void open(String url){timer.removeCallbacksAndMessages(null);timer.postDelayed(this::error,live&&alts?18000:30000);try{screen.setVideoURI(Uri.parse(url));screen.requestFocus();}catch(Exception e){error();}}
@@ -93,7 +93,7 @@ public final class Player extends Activity {
   showPanel();ui.removeCallbacks(seek);ui.postDelayed(seek,450);
  }
  @Override public boolean dispatchKeyEvent(KeyEvent e){
-  int k=e.getKeyCode();boolean down=e.getAction()==KeyEvent.ACTION_DOWN;if(down)autos=0;boolean offer=nextBox!=null&&nextBox.getVisibility()==View.VISIBLE;
+  Shortcut.pressed=SystemClock.elapsedRealtime();int k=e.getKeyCode();boolean down=e.getAction()==KeyEvent.ACTION_DOWN;if(down)autos=0;boolean offer=nextBox!=null&&nextBox.getVisibility()==View.VISIBLE;
   if(offer&&down&&e.getRepeatCount()==0){
    if(k==KeyEvent.KEYCODE_BACK){cancelled=true;nextBox.setVisibility(View.GONE);swallow=true;return true;}
    if(k==23||k==66||k==87){swallow=true;goNext();return true;}
